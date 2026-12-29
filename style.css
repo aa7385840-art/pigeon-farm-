@@ -40,7 +40,7 @@ fieldset{border:1px solid var(--border);border-radius:10px}
 
 /* تسجيل الدخول */
 .auth-screen{
-  min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:1rem;
+  min-height:100dvh;display:none;align-items:center;justify-content:center;padding:1rem;
   background:linear-gradient(160deg,#e8f2ec,var(--bg));
 }
 .auth-card{
@@ -53,6 +53,21 @@ fieldset{border:1px solid var(--border);border-radius:10px}
 .auth-card input[type="email"]{text-align:left}
 .btn[disabled]{opacity:.6;cursor:wait}
 .sync-status{font-size:.82rem;background:rgba(255,255,255,.16);padding:.25em .7em;border-radius:999px;white-space:nowrap}
+
+
+/* حالة الدخول: الشاشة ما تظهرش إلا لو مفيش جلسة */
+html.logged-out .auth-screen{display:flex}
+html.logged-in .auth-screen,body.logged-in .auth-screen{display:none!important}
+html.logged-in #app,body.logged-in #app{display:block!important}
+.brand{display:flex;align-items:center;gap:.5em}
+.brand-logo{width:30px;height:30px;border-radius:8px;display:block}
+.tabbar{box-shadow:0 -4px 18px rgba(20,60,40,.08);padding:.35rem .3rem calc(.35rem + env(safe-area-inset-bottom))}
+.tabbar button{gap:.15rem;border-radius:12px;padding:.45em 0 .35em;transition:background .15s,color .15s}
+.tabbar button .tab-icon{width:22px;height:22px;flex:none}
+.tabbar button.active{color:var(--green);background:#e2f1e8}
+.tabbar button:active{background:#eef4f0}
+.alert-card{display:flex;gap:.6em;align-items:flex-start}
+.alert-card .alert-icon{width:20px;height:20px;flex:none;color:var(--mid);margin-top:.15em}
 
 /* التطبيق */
 .topbar{
@@ -126,4 +141,5 @@ main{max-width:980px;margin:0 auto;padding:1rem 1rem 6.5rem}
   input,select,textarea,.btn,.tabbar{background:#232b27;color:var(--text)}
   .auth-screen{background:linear-gradient(160deg,#18241d,var(--bg))}
   .warn{background:#2e2a18;border-color:#5c5326}
+  .tabbar button.active{background:#23402f}
 }

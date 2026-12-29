@@ -1,5 +1,5 @@
 /* Service Worker: تشغيل البرنامج من غير إنترنت بعد أول فتح */
-const CACHE = "pigeon-farm-v3";
+const CACHE = "pigeon-farm-v4";
 const FILES = [
   "./",
   "./index.html",
@@ -27,18 +27,16 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   /* طلبات Supabase (دخول ومزامنة) ما تتخزنش في الكاش أبدًا */
   if (new URL(event.request.url).origin !== self.location.origin) return;
+  /* الشبكة أولًا لملفات البرنامج عشان التحديثات توصل فورًا، والكاش بديل أوفلاين بس */
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const network = fetch(event.request)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

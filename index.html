@@ -10,6 +10,13 @@
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<script>
+/* قبل أول رسم: لو فيه جلسة محفوظة ما نظهرش شاشة الدخول أصلًا */
+try{var __s=JSON.parse(localStorage.getItem("pigeonFarmApp.supabaseSession")||"null");
+document.documentElement.classList.add(__s&&__s.refresh_token?"logged-in":"logged-out");}
+catch(e){document.documentElement.classList.add("logged-out");}
+</script>
+
 </head>
 <body>
 
@@ -42,7 +49,7 @@
 <!-- التطبيق -->
 <div id="app" hidden>
   <header class="topbar">
-    <div class="brand"><span aria-hidden="true">🕊️</span> مزرعة الحمام</div>
+    <div class="brand"><img class="brand-logo" src="icon.svg" alt=""> مزرعة الحمام</div>
     <span id="syncStatus" class="sync-status" role="status">…</span>
     <button id="logoutBtn" class="btn ghost">تسجيل خروج</button>
   </header>
@@ -139,7 +146,7 @@
     <!-- الدكتور -->
     <section class="tab-page" data-page="doctor" hidden>
       <h2>دكتور الحمام</h2>
-      <p class="warn">⚠️ ده تشخيص مبدئي إرشادي من قاعدة أعراض مدمجة، مش بديل عن طبيب بيطري.
+      <p class="warn">ده تشخيص مبدئي إرشادي من قاعدة أعراض مدمجة، مش بديل عن طبيب بيطري.
       لو الحالة خطيرة أو منتشرة في القطيع، اعزل المصاب وراجع بيطري بسرعة.</p>
       <form id="doctorForm" class="card form-card">
         <label class="wide">اكتب الأعراض اللي شايفها
@@ -199,13 +206,13 @@
   </main>
 
   <nav class="tabbar" aria-label="أقسام البرنامج">
-    <button data-tab="home" class="active">🏠<span>الرئيسية</span></button>
-    <button data-tab="cages">🕊️<span>العيون</span></button>
-    <button data-tab="movements">↔️<span>الحركة</span></button>
-    <button data-tab="accounts">💰<span>الحسابات</span></button>
-    <button data-tab="report">📊<span>التقرير</span></button>
-    <button data-tab="doctor">🩺<span>الدكتور</span></button>
-    <button data-tab="settings">⚙️<span>الإعدادات</span></button>
+    <button data-tab="home" class="active"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10.5 9-7.5 9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg><span>الرئيسية</span></button>
+    <button data-tab="cages"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg><span>العيون</span></button>
+    <button data-tab="movements"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h13"/><path d="m13 3 4 4-4 4"/><path d="M20 17H7"/><path d="m11 13-4 4 4 4"/></svg><span>الحركة</span></button>
+    <button data-tab="accounts"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h13a1 1 0 0 1 1 1v2"/><path d="M3 7v10a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2Z"/><circle cx="16.5" cy="14" r="1" fill="currentColor" stroke="none"/></svg><span>الحسابات</span></button>
+    <button data-tab="report"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-8"/><path d="M22 20H2" transform="translate(-1 0)"/></svg><span>التقرير</span></button>
+    <button data-tab="doctor"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>الدكتور</span></button>
+    <button data-tab="settings"><svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg><span>الإعدادات</span></button>
   </nav>
 </div>
 

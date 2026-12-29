@@ -126,10 +126,10 @@ function markDirty() {
 function setSyncState(state) {
   syncState = state;
   const labels = {
-    synced: "☁️ متزامن",
-    syncing: "⏳ بيزامن…",
-    pending: "☁️ فيه تعديلات هتتزامن",
-    offline: "📴 غير متصل — محفوظ على الجهاز"
+    synced: "متزامن",
+    syncing: "بيزامن…",
+    pending: "فيه تعديلات هتتزامن",
+    offline: "غير متصل — محفوظ على الجهاز"
   };
   const el = $("#syncStatus");
   if (el) el.textContent = labels[state] || state;
@@ -166,12 +166,15 @@ async function sbFetch(path, opts, retry) {
   return data;
 }
 function sessionFromAuthResponse(data) {
-  if (!data || !data.access_token) return null;
+  if (!data) return null;
+  const src = data.access_token ? data : data.session; /* إنشاء الحساب ممكن يرجّع الجلسة متداخلة */
+  if (!src || !src.access_token) return null;
+  const u = data.user || src.user;
   return {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token,
-    expires_at: data.expires_at || (Math.floor(Date.now() / 1000) + (data.expires_in || 3600)),
-    user: data.user ? { id: data.user.id, email: data.user.email } : null
+    access_token: src.access_token,
+    refresh_token: src.refresh_token,
+    expires_at: src.expires_at || (Math.floor(Date.now() / 1000) + (src.expires_in || 3600)),
+    user: u ? { id: u.id, email: u.email } : null
   };
 }
 async function refreshSession() {
@@ -353,8 +356,7 @@ function setupAuth() {
     }
     storeSession(null);
     initialSyncDone = false;
-    $("#app").hidden = true;
-    $("#authScreen").hidden = false;
+    showAuthScreen();
     $("#passwordInput").value = "";
     $("#passwordConfirm").value = "";
     setAuthMode("login");
@@ -362,14 +364,36 @@ function setupAuth() {
   window.addEventListener("online", () => { if (session) syncNow(false); });
   window.addEventListener("offline", () => setSyncState("offline"));
 }
+function showAuthScreen() {
+  document.documentElement.classList.remove("logged-in");
+  document.documentElement.classList.add("logged-out");
+  document.body.classList.remove("logged-in");
+  const auth = $("#authScreen");
+  auth.hidden = false;
+  auth.style.display = "";
+  const app = $("#app");
+  app.hidden = true;
+  app.style.display = "";
+}
 async function enterApp() {
-  $("#authScreen").hidden = true;
-  $("#app").hidden = false;
+  /* إخفاء فعلي ونهائي لشاشة الدخول قبل أي شغل تاني */
+  document.documentElement.classList.remove("logged-out");
+  document.documentElement.classList.add("logged-in");
+  document.body.classList.add("logged-in");
+  const auth = $("#authScreen");
+  auth.hidden = true;
+  auth.style.display = "none";
+  const app = $("#app");
+  app.hidden = false;
+  app.style.display = "block";
+  $("#passwordInput").value = "";
+  $("#passwordConfirm").value = "";
+  $("#authError").textContent = "";
   const emailEl = $("#accountEmail");
   if (emailEl) emailEl.textContent = (session && session.user && session.user.email) || "—";
-  renderAll();
-  await initialSync();
-  renderAll();
+  try { renderAll(); } catch (e) {}
+  try { await initialSync(); } catch (e) {}
+  try { renderAll(); } catch (e) {}
 }
 
 /* ---------- التنقل بين الأقسام ---------- */
@@ -489,14 +513,14 @@ function renderHome() {
   ].map((x) => '<div class="stat"><div class="num">' + x[0] + '</div><div class="lbl">' + x[1] + "</div></div>").join("");
   const alerts = upcomingAlerts();
   $("#homeAlerts").innerHTML = alerts.length
-    ? alerts.map((a) => '<div class="card">🔔 ' + esc(a.text) + "</div>").join("")
+    ? alerts.map((a) => '<div class="card alert-card"><svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg><span>' + esc(a.text) + "</span></div>").join("")
     : '<div class="card muted">مفيش فقس أو فطام قريب في الـ3 أيام الجاية.</div>';
 }
 
 /* ---------- العيون ---------- */
 function cageStatusBadge(cage) {
   const active = (cage.cycles || []).find((cy) => cy.status === "حضانة" || cy.status === "زغاليل");
-  if (active) return '<span class="badge ok">' + (active.status === "حضانة" ? "🥚 حضانة" : "🐣 زغاليل") + "</span>";
+  if (active) return '<span class="badge ok">' + (active.status === "حضانة" ? "حضانة" : "زغاليل") + "</span>";
   if (cage.status === "فاضية") return '<span class="badge grey">فاضية</span>';
   return '<span class="badge mid">' + esc(cage.status) + "</span>";
 }
@@ -903,7 +927,7 @@ function setupDoctor() {
       return;
     }
     $("#doctorResult").innerHTML =
-      '<p class="warn">⚠️ تشخيص مبدئي إرشادي بس، والعلاج النهائي لازم يتراجع مع طبيب بيطري، خصوصًا جرعات الأدوية.</p>' +
+      '<p class="warn">تشخيص مبدئي إرشادي بس، والعلاج النهائي لازم يتراجع مع طبيب بيطري، خصوصًا جرعات الأدوية.</p>' +
       results.map((r, i) => {
         const conf = r.hits >= 3 ? "عالية نسبيًا" : r.hits === 2 ? "متوسطة" : "ضعيفة";
         return '<div class="card"><div class="kv"><span><b>' + (i + 1) + ". " + esc(r.disease.name) +
@@ -1019,6 +1043,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupDoctor();
   setupSettings();
   if (session && session.refresh_token) enterApp(); /* جلسة محفوظة: دخول على طول */
+  else showAuthScreen();
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
