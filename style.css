@@ -5,6 +5,7 @@
   --radius:14px;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
 body{
   margin:0; background:var(--bg); color:var(--text);
@@ -46,7 +47,7 @@ fieldset{border:1px solid var(--border);border-radius:10px}
   background:var(--card);border-radius:20px;padding:2rem 1.6rem;max-width:380px;width:100%;
   box-shadow:0 10px 35px rgba(20,60,40,.14);text-align:center;
 }
-.auth-logo{font-size:3.2rem;line-height:1}
+.auth-logo{width:112px;height:112px;border-radius:26px;display:block;margin:0 auto .6rem;box-shadow:0 8px 24px rgba(20,60,40,.25)}
 .auth-card form{text-align:right;display:grid;gap:.8em;margin-top:1em}
 .auth-card input{font-size:1.05rem}
 .auth-card input[type="email"]{text-align:left}
