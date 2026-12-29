@@ -48,11 +48,14 @@ fieldset{border:1px solid var(--border);border-radius:10px}
 }
 .auth-logo{font-size:3.2rem;line-height:1}
 .auth-card form{text-align:right;display:grid;gap:.8em;margin-top:1em}
-.auth-card input{text-align:center;letter-spacing:.35em;font-size:1.2rem}
+.auth-card input{font-size:1.05rem}
+.auth-card input[type="email"]{text-align:left}
+.btn[disabled]{opacity:.6;cursor:wait}
+.sync-status{font-size:.82rem;background:rgba(255,255,255,.16);padding:.25em .7em;border-radius:999px;white-space:nowrap}
 
 /* التطبيق */
 .topbar{
-  position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;
+  position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;gap:.5em;flex-wrap:wrap;
   background:var(--green);color:#fff;padding:.6em 1em;
 }
 .topbar .brand{font-weight:800;font-size:1.1rem}

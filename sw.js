@@ -1,5 +1,5 @@
 /* Service Worker: تشغيل البرنامج من غير إنترنت بعد أول فتح */
-const CACHE = "pigeon-farm-v1";
+const CACHE = "pigeon-farm-v2";
 const FILES = [
   "./",
   "./index.html",
@@ -25,6 +25,8 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  /* طلبات Supabase (دخول ومزامنة) ما تتخزنش في الكاش أبدًا */
+  if (new URL(event.request.url).origin !== self.location.origin) return;
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)

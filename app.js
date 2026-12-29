@@ -1,8 +1,11 @@
 "use strict";
-/* برنامج إدارة مزرعة حمام — PWA مستقل، البيانات في localStorage على الجهاز */
+/* برنامج إدارة مزرعة حمام — PWA، البيانات على Supabase ونسخة محلية للشغل أوفلاين */
 
 const LS_KEY = "pigeonFarmApp.v1";
-const SESSION_KEY = "pigeonFarmApp.session";
+const SESSION_KEY = "pigeonFarmApp.supabaseSession";
+const SYNC_META_KEY = "pigeonFarmApp.syncMeta";
+const SUPABASE_URL = "https://xaimobycfzzhowyxghsf.supabase.co";
+const SUPABASE_KEY = "sb_publishable_M5wLODBQv0DFAvTIL3Ftrg_KH5P9MYr";
 
 /* ---------- أدوات عامة ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
@@ -51,7 +54,6 @@ function defaultData() {
   for (let i = 1; i <= 30; i++) cages.push(emptyCage(i));
   return {
     version: 1,
-    pinHash: "",
     settings: { incubationDays: 18, weaningDays: 28, squabPrice: 150 },
     cages: cages,
     movements: [],     /* {id,type,count,date,cageId,amount,notes} */
@@ -59,76 +61,314 @@ function defaultData() {
     consultations: []  /* {id,date,symptoms,photoName,results:[{name,score}]} */
   };
 }
+function normalizeData(d) {
+  const base = defaultData();
+  if (!d || typeof d !== "object") return base;
+  const out = Object.assign(base, d, {
+    settings: Object.assign(base.settings, d.settings || {}),
+    cages: Array.isArray(d.cages) && d.cages.length ? d.cages : base.cages,
+    movements: Array.isArray(d.movements) ? d.movements : [],
+    transactions: Array.isArray(d.transactions) ? d.transactions : [],
+    consultations: Array.isArray(d.consultations) ? d.consultations : []
+  });
+  delete out.pinHash; /* بقايا نسخة الرقم السري القديمة */
+  return out;
+}
 let DB = load();
 function load() {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return defaultData();
-    const d = JSON.parse(raw);
-    const base = defaultData();
-    return Object.assign(base, d, {
-      settings: Object.assign(base.settings, d.settings || {}),
-      cages: Array.isArray(d.cages) && d.cages.length ? d.cages : base.cages,
-      movements: d.movements || [], transactions: d.transactions || [],
-      consultations: d.consultations || []
-    });
+    return normalizeData(JSON.parse(raw));
   } catch (e) { return defaultData(); }
 }
-function save() { localStorage.setItem(LS_KEY, JSON.stringify(DB)); }
+/* الحفظ المحلي فوري، والمزامنة للسيرفر بعد مهلة قصيرة (debounce) */
+function save() {
+  localStorage.setItem(LS_KEY, JSON.stringify(DB));
+  markDirty();
+  scheduleSync();
+}
+function saveLocalOnly() { localStorage.setItem(LS_KEY, JSON.stringify(DB)); }
 const cageById = (id) => DB.cages.find((c) => c.id === id) || null;
 const cageLabel = (c) => c ? "عين " + c.no : "المزرعة كلها";
 
-/* ---------- الرقم السري ---------- */
-async function hashPin(pin) {
-  const text = "pigeon-farm::" + pin;
-  if (window.crypto && crypto.subtle) {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+/* ---------- Supabase: تسجيل الدخول والمزامنة ---------- */
+let session = loadSession();       /* {access_token, refresh_token, expires_at, user:{id,email}} */
+let authMode = "login";            /* login | signup */
+let syncState = "offline";         /* synced | syncing | offline | pending */
+let syncTimer = null;
+let syncInFlight = false;
+let initialSyncDone = false;
+
+function loadSession() {
+  try { return JSON.parse(localStorage.getItem(SESSION_KEY)) || null; }
+  catch (e) { return null; }
+}
+function storeSession(s) {
+  session = s;
+  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SESSION_KEY);
+}
+function loadSyncMeta() {
+  try { return JSON.parse(localStorage.getItem(SYNC_META_KEY)) || {}; }
+  catch (e) { return {}; }
+}
+function storeSyncMeta(patch) {
+  const meta = Object.assign(loadSyncMeta(), patch);
+  localStorage.setItem(SYNC_META_KEY, JSON.stringify(meta));
+  return meta;
+}
+function markDirty() {
+  if (!session || !session.user) return;
+  storeSyncMeta({ userId: session.user.id, dirty: true });
+  if (syncState === "synced") setSyncState(navigator.onLine ? "pending" : "offline");
+}
+function setSyncState(state) {
+  syncState = state;
+  const labels = {
+    synced: "☁️ متزامن",
+    syncing: "⏳ بيزامن…",
+    pending: "☁️ فيه تعديلات هتتزامن",
+    offline: "📴 غير متصل — محفوظ على الجهاز"
+  };
+  const el = $("#syncStatus");
+  if (el) el.textContent = labels[state] || state;
+  const el2 = $("#syncStatusSettings");
+  if (el2) el2.textContent = labels[state] || state;
+}
+
+async function sbFetch(path, opts, retry) {
+  opts = opts || {};
+  const headers = Object.assign({
+    "apikey": SUPABASE_KEY,
+    "Content-Type": "application/json"
+  }, opts.headers || {});
+  if (session && session.access_token && !opts.anon) {
+    headers["Authorization"] = "Bearer " + session.access_token;
   }
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0;
-  return "fallback-" + h.toString(16);
+  const res = await fetch(SUPABASE_URL + path, {
+    method: opts.method || "GET",
+    headers: headers,
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  if (res.status === 401 && !retry && session && session.refresh_token && !opts.anon) {
+    if (await refreshSession()) return sbFetch(path, opts, true);
+  }
+  let data = null;
+  const text = await res.text();
+  if (text) { try { data = JSON.parse(text); } catch (e) { data = text; } }
+  if (!res.ok) {
+    const msg = (data && (data.msg || data.message || data.error_description || data.error)) || ("HTTP " + res.status);
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+function sessionFromAuthResponse(data) {
+  if (!data || !data.access_token) return null;
+  return {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_at: data.expires_at || (Math.floor(Date.now() / 1000) + (data.expires_in || 3600)),
+    user: data.user ? { id: data.user.id, email: data.user.email } : null
+  };
+}
+async function refreshSession() {
+  if (!session || !session.refresh_token) return false;
+  try {
+    const data = await sbFetch("/auth/v1/token?grant_type=refresh_token", {
+      method: "POST", anon: true, body: { refresh_token: session.refresh_token }
+    }, true);
+    const s = sessionFromAuthResponse(data);
+    if (!s) return false;
+    if (!s.user && session.user) s.user = session.user;
+    storeSession(s);
+    return true;
+  } catch (e) {
+    storeSession(null);
+    return false;
+  }
+}
+async function ensureFreshSession() {
+  if (!session) return false;
+  const now = Math.floor(Date.now() / 1000);
+  if (session.expires_at && session.expires_at - now < 60) {
+    if (!navigator.onLine) return true; /* أوفلاين: اشتغل بالمحلي، التجديد عند رجوع النت */
+    return refreshSession();
+  }
+  return true;
+}
+
+async function fetchServerRow() {
+  const rows = await sbFetch(
+    "/rest/v1/pigeon_farm_data?user_id=eq." + encodeURIComponent(session.user.id) +
+    "&select=data,updated_at");
+  return Array.isArray(rows) && rows.length ? rows[0] : null;
+}
+async function pushToServer() {
+  const updatedAt = new Date().toISOString();
+  await sbFetch("/rest/v1/pigeon_farm_data?on_conflict=user_id", {
+    method: "POST",
+    headers: { "Prefer": "resolution=merge-duplicates,return=minimal" },
+    body: [{ user_id: session.user.id, data: DB, updated_at: updatedAt }]
+  });
+  storeSyncMeta({ userId: session.user.id, dirty: false, serverUpdatedAt: updatedAt });
+}
+function scheduleSync() {
+  if (!session || !initialSyncDone) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => { syncNow(false); }, 900);
+}
+async function syncNow(manual) {
+  if (!session || syncInFlight) return;
+  if (!navigator.onLine) { setSyncState("offline"); return; }
+  syncInFlight = true;
+  setSyncState("syncing");
+  try {
+    if (!(await ensureFreshSession()) || !session) throw new Error("session-expired");
+    const meta = loadSyncMeta();
+    if (meta.dirty && meta.userId === session.user.id) {
+      await pushToServer();
+    } else if (manual) {
+      /* مفيش تعديلات محلية: هات أحدث نسخة من السيرفر لو اتغيّرت */
+      const row = await fetchServerRow();
+      if (row && row.data && row.updated_at !== meta.serverUpdatedAt) {
+        DB = normalizeData(row.data);
+        saveLocalOnly();
+        storeSyncMeta({ userId: session.user.id, dirty: false, serverUpdatedAt: row.updated_at });
+        renderAll();
+      } else if (!row) {
+        await pushToServer();
+      }
+    }
+    setSyncState("synced");
+    if (manual) toast("تمت المزامنة مع السيرفر");
+  } catch (e) {
+    setSyncState(navigator.onLine ? "pending" : "offline");
+    if (manual) toast("المزامنة ما كملتش، جرّب تاني لما النت يرجع");
+  } finally {
+    syncInFlight = false;
+  }
+}
+/* أول مزامنة بعد الدخول: السيرفر هو المرجع، إلا لو فيه تعديلات محلية لسه ما اترفعتش
+   والسيرفر ما اتغيّرش من آخر مزامنة — ساعتها نرفع المحلي بدل ما نضيّعه. */
+async function initialSync() {
+  initialSyncDone = false;
+  if (!navigator.onLine) {
+    setSyncState("offline");
+    initialSyncDone = true;
+    return;
+  }
+  setSyncState("syncing");
+  try {
+    if (!(await ensureFreshSession()) || !session) throw new Error("session-expired");
+    const meta = loadSyncMeta();
+    const row = await fetchServerRow();
+    if (row && row.data) {
+      const localNewer = meta.dirty && meta.userId === session.user.id &&
+        meta.serverUpdatedAt === row.updated_at;
+      if (localNewer) {
+        await pushToServer();
+      } else {
+        DB = normalizeData(row.data);
+        saveLocalOnly();
+        storeSyncMeta({ userId: session.user.id, dirty: false, serverUpdatedAt: row.updated_at });
+      }
+    } else {
+      await pushToServer(); /* أول مرة: ارفع الحالة الحالية (محلية أو 30 عين افتراضية) */
+    }
+    setSyncState("synced");
+  } catch (e) {
+    setSyncState(navigator.onLine ? "pending" : "offline");
+  } finally {
+    initialSyncDone = true;
+    const meta = loadSyncMeta();
+    if (meta.dirty && navigator.onLine) scheduleSync();
+  }
+}
+
+function authErrorArabic(err) {
+  const m = String((err && err.message) || err || "");
+  if (/invalid login credentials/i.test(m)) return "البريد أو كلمة المرور غلط، جرّب تاني.";
+  if (/already registered|already exists/i.test(m)) return "البريد ده مسجّل أصلًا، سجّل دخول بدل إنشاء حساب.";
+  if (/email not confirmed/i.test(m)) return "الحساب لسه ما اتأكدش، افتح بريدك ودوس رابط التأكيد وبعدين سجّل دخول.";
+  if (/password/i.test(m) && /(short|weak|least)/i.test(m)) return "كلمة المرور قصيرة، اعملها 6 حروف على الأقل.";
+  if (/failed to fetch|network/i.test(m)) return "مفيش اتصال بالإنترنت، وصّل النت وجرّب تاني.";
+  return "حصلت مشكلة: " + m;
+}
+function setAuthMode(mode) {
+  authMode = mode;
+  const signup = mode === "signup";
+  $("#passwordConfirmWrap").hidden = !signup;
+  $("#passwordInput").autocomplete = signup ? "new-password" : "current-password";
+  $("#authSubmit").textContent = signup ? "إنشاء الحساب" : "دخول";
+  $("#authToggle").textContent = signup ? "عندي حساب — تسجيل دخول" : "إنشاء حساب جديد";
+  $("#authHint").textContent = signup
+    ? "اعمل حساب ببريدك وكلمة مرور، وبيانات مزرعتك هتتحفظ على السيرفر."
+    : "سجّل دخولك عشان بيانات مزرعتك تتزامن على السيرفر وتفتحها من أي جهاز.";
+  $("#authError").textContent = "";
 }
 function setupAuth() {
-  const firstTime = !DB.pinHash;
-  $("#authHint").textContent = firstTime
-    ? "أول مرة تفتح البرنامج: اعمل رقم سري من 4 أرقام على الأقل، وهتدخل بيه كل مرة."
-    : "ادخل الرقم السري عشان تفتح البرنامج.";
-  $("#pinConfirmWrap").hidden = !firstTime;
-  $("#authSubmit").textContent = firstTime ? "إنشاء الرقم السري والدخول" : "دخول";
+  setAuthMode("login");
+  $("#authToggle").addEventListener("click", () => {
+    setAuthMode(authMode === "login" ? "signup" : "login");
+  });
   $("#authForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const pin = $("#pinInput").value.trim();
+    const email = $("#emailInput").value.trim();
+    const password = $("#passwordInput").value;
     const err = $("#authError");
     err.textContent = "";
-    if (pin.length < 4) { err.textContent = "الرقم السري لازم يكون 4 أرقام على الأقل."; return; }
-    if (!DB.pinHash) {
-      if (pin !== $("#pinConfirm").value.trim()) { err.textContent = "التأكيد مش زي الرقم السري، جرّب تاني."; return; }
-      DB.pinHash = await hashPin(pin);
-      save();
-    } else if ((await hashPin(pin)) !== DB.pinHash) {
-      err.textContent = "الرقم السري غلط، جرّب تاني.";
+    if (authMode === "signup" && password !== $("#passwordConfirm").value) {
+      err.textContent = "تأكيد كلمة المرور مش زي كلمة المرور، جرّب تاني.";
       return;
     }
-    sessionStorage.setItem(SESSION_KEY, "1");
-    enterApp();
+    const submitBtn = $("#authSubmit");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "استنى شوية…";
+    try {
+      const data = authMode === "signup"
+        ? await sbFetch("/auth/v1/signup", { method: "POST", anon: true, body: { email: email, password: password } })
+        : await sbFetch("/auth/v1/token?grant_type=password", { method: "POST", anon: true, body: { email: email, password: password } });
+      const s = sessionFromAuthResponse(data);
+      if (!s) {
+        /* إنشاء حساب بيحتاج تأكيد بريد */
+        setAuthMode("login");
+        err.textContent = "اتعمل الحساب. افتح بريدك ودوس رابط التأكيد، وبعدين سجّل دخول من هنا.";
+        return;
+      }
+      storeSession(s);
+      await enterApp();
+    } catch (ex) {
+      err.textContent = authErrorArabic(ex);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = authMode === "signup" ? "إنشاء الحساب" : "دخول";
+    }
   });
-  $("#logoutBtn").addEventListener("click", () => {
-    sessionStorage.removeItem(SESSION_KEY);
+  $("#logoutBtn").addEventListener("click", async () => {
+    if (session && navigator.onLine) {
+      try { await sbFetch("/auth/v1/logout", { method: "POST", body: {} }); } catch (e) {}
+    }
+    storeSession(null);
+    initialSyncDone = false;
     $("#app").hidden = true;
     $("#authScreen").hidden = false;
-    $("#pinInput").value = "";
-    setupAuthLabelsOnly();
+    $("#passwordInput").value = "";
+    $("#passwordConfirm").value = "";
+    setAuthMode("login");
   });
+  window.addEventListener("online", () => { if (session) syncNow(false); });
+  window.addEventListener("offline", () => setSyncState("offline"));
 }
-function setupAuthLabelsOnly() {
-  $("#authHint").textContent = "ادخل الرقم السري عشان تفتح البرنامج.";
-  $("#pinConfirmWrap").hidden = true;
-  $("#authSubmit").textContent = "دخول";
-}
-function enterApp() {
+async function enterApp() {
   $("#authScreen").hidden = true;
   $("#app").hidden = false;
+  const emailEl = $("#accountEmail");
+  if (emailEl) emailEl.textContent = (session && session.user && session.user.email) || "—";
+  renderAll();
+  await initialSync();
   renderAll();
 }
 
@@ -722,12 +962,10 @@ function setupSettings() {
         const d = JSON.parse(reader.result);
         if (!d || !Array.isArray(d.cages)) throw new Error("bad file");
         if (!confirm("استيراد النسخة دي هيستبدل البيانات الحالية كلها. متأكد؟")) return;
-        const keepPin = DB.pinHash;
-        DB = Object.assign(defaultData(), d);
-        DB.pinHash = d.pinHash || keepPin;
-        save();
+        DB = normalizeData(d);
+        save(); /* بيتحفظ محليًا وبيتزامن للسيرفر */
         fillCageSelects(); renderAll(); syncSettingsForm();
-        $("#backupMsg").textContent = "تم استيراد النسخة الاحتياطية بنجاح.";
+        $("#backupMsg").textContent = "تم استيراد النسخة الاحتياطية، وهتتزامن على السيرفر.";
         toast("تم الاستيراد");
       } catch (err) {
         $("#backupMsg").textContent = "الملف ده مش نسخة احتياطية صحيحة من البرنامج.";
@@ -736,18 +974,13 @@ function setupSettings() {
     };
     reader.readAsText(file);
   });
-  $("#pinChangeForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const msg = $("#pinChangeMsg");
-    if ((await hashPin($("#pinOld").value.trim())) !== DB.pinHash) {
-      msg.textContent = "الرقم الحالي غلط."; return;
-    }
-    const np = $("#pinNew").value.trim();
-    if (np.length < 4) { msg.textContent = "الرقم الجديد لازم 4 أرقام على الأقل."; return; }
-    DB.pinHash = await hashPin(np);
-    save();
-    e.target.reset();
-    msg.textContent = "اتغيّر الرقم السري بنجاح.";
+  $("#syncNowBtn").addEventListener("click", async () => {
+    const msg = $("#syncMsg");
+    msg.textContent = "بيزامن…";
+    await syncNow(true);
+    msg.textContent = syncState === "synced"
+      ? "تمام، بياناتك متزامنة على السيرفر."
+      : "المزامنة ما كملتش، اتأكد من النت وجرّب تاني. تعديلاتك محفوظة على الجهاز.";
   });
   $("#prodSettingsForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -777,7 +1010,7 @@ function renderAll() {
   syncSettingsForm();
 }
 document.addEventListener("DOMContentLoaded", () => {
-  save(); /* تثبيت الـ30 عين من أول تشغيل */
+  saveLocalOnly(); /* تثبيت الـ30 عين من أول تشغيل */
   setupAuth();
   setupTabs();
   setupCages();
@@ -785,7 +1018,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupAccounts();
   setupDoctor();
   setupSettings();
-  if (sessionStorage.getItem(SESSION_KEY) === "1" && DB.pinHash) enterApp();
+  if (session && session.refresh_token) enterApp(); /* جلسة محفوظة: دخول على طول */
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }

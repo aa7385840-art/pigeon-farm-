@@ -18,20 +18,24 @@
   <div class="auth-card">
     <div class="auth-logo" aria-hidden="true">🕊️</div>
     <h1>برنامج إدارة مزرعة حمام</h1>
-    <p id="authHint" class="muted"></p>
+    <p id="authHint" class="muted">سجّل دخولك عشان بيانات مزرعتك تتزامن على السيرفر وتفتحها من أي جهاز.</p>
     <form id="authForm">
-      <label for="pinInput">الرقم السري</label>
-      <input id="pinInput" type="password" inputmode="numeric" autocomplete="current-password"
-             minlength="4" maxlength="12" placeholder="••••" required>
-      <div id="pinConfirmWrap" hidden>
-        <label for="pinConfirm">تأكيد الرقم السري</label>
-        <input id="pinConfirm" type="password" inputmode="numeric" autocomplete="new-password"
-               minlength="4" maxlength="12" placeholder="••••">
+      <label for="emailInput">البريد الإلكتروني</label>
+      <input id="emailInput" type="email" autocomplete="email" dir="ltr"
+             placeholder="name@example.com" required>
+      <label for="passwordInput">كلمة المرور</label>
+      <input id="passwordInput" type="password" autocomplete="current-password"
+             minlength="6" placeholder="••••••••" required>
+      <div id="passwordConfirmWrap" hidden>
+        <label for="passwordConfirm">تأكيد كلمة المرور</label>
+        <input id="passwordConfirm" type="password" autocomplete="new-password"
+               minlength="6" placeholder="••••••••">
       </div>
       <p id="authError" class="error" role="alert"></p>
       <button type="submit" class="btn primary big" id="authSubmit">دخول</button>
+      <button type="button" class="btn big" id="authToggle">إنشاء حساب جديد</button>
     </form>
-    <p class="muted small">الرقم السري بيتحفظ على الجهاز ده بس، والبيانات كلها على موبايلك.</p>
+    <p class="muted small">بياناتك بتتحفظ على السيرفر في حسابك، ونسخة منها على الجهاز للشغل من غير إنترنت.</p>
   </div>
 </section>
 
@@ -39,6 +43,7 @@
 <div id="app" hidden>
   <header class="topbar">
     <div class="brand"><span aria-hidden="true">🕊️</span> مزرعة الحمام</div>
+    <span id="syncStatus" class="sync-status" role="status">…</span>
     <button id="logoutBtn" class="btn ghost">تسجيل خروج</button>
   </header>
 
@@ -148,7 +153,7 @@
           <input id="docPhoto" type="file" accept="image/*" capture="environment">
         </label>
         <img id="docPhotoPreview" class="photo-preview" alt="معاينة الصورة" hidden>
-        <p class="muted small wide">الصورة بتتعرض للمعاينة والحفظ مع الاستشارة على جهازك،
+        <p class="muted small wide">الصورة بتتعرض للمعاينة وبتتحفظ مع الاستشارة في حسابك،
         والتشخيص المبدئي بيتبني على الأعراض المكتوبة والمُعلَّمة.</p>
         <button class="btn primary" type="submit">شخّص</button>
       </form>
@@ -161,9 +166,18 @@
     <section class="tab-page" data-page="settings" hidden>
       <h2>الإعدادات والنسخة الاحتياطية</h2>
       <div class="card">
+        <h3>الحساب والمزامنة</h3>
+        <p class="muted">مسجّل دخول بـ: <b id="accountEmail" dir="ltr">—</b></p>
+        <p class="muted">حالة المزامنة: <b id="syncStatusSettings">—</b></p>
+        <div class="row">
+          <button id="syncNowBtn" class="btn primary">مزامنة الآن</button>
+        </div>
+        <p id="syncMsg" class="muted"></p>
+      </div>
+      <div class="card">
         <h3>نسخة احتياطية</h3>
-        <p class="muted">البيانات محفوظة على الجهاز ده بس. صدّر نسخة JSON واحتفظ بيها،
-        وتقدر تستوردها على أي جهاز تاني.</p>
+        <p class="muted">البيانات بتتزامن على السيرفر في حسابك، ونسخة منها على الجهاز.
+        صدّر نسخة JSON واحتفظ بيها برضه، واستيراد أي نسخة بيحدّث السيرفر كمان.</p>
         <div class="row">
           <button id="exportBtn" class="btn primary">تصدير نسخة احتياطية</button>
           <label class="btn">استيراد نسخة
@@ -171,15 +185,6 @@
           </label>
         </div>
         <p id="backupMsg" class="muted"></p>
-      </div>
-      <div class="card">
-        <h3>تغيير الرقم السري</h3>
-        <form id="pinChangeForm" class="form-card flat">
-          <label>الرقم الحالي <input id="pinOld" type="password" inputmode="numeric" required></label>
-          <label>الرقم الجديد <input id="pinNew" type="password" inputmode="numeric" minlength="4" maxlength="12" required></label>
-          <button class="btn" type="submit">تغيير</button>
-          <p id="pinChangeMsg" class="muted"></p>
-        </form>
       </div>
       <div class="card">
         <h3>إعدادات الإنتاج</h3>
