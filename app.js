@@ -504,16 +504,23 @@ function renderHome() {
     .reduce((a, cy) => a + (Number(cy.hatchedCount) || 0), 0), 0);
   const income = DB.transactions.filter((t) => t.type === "إيراد").reduce((s, t) => s + (Number(t.amount) || 0), 0);
   const expense = DB.transactions.filter((t) => t.type === "مصروف").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const STAT_ICONS = {
+    "cages": '<svg class="stat-svg" viewBox="0 0 24 24" aria-hidden="true"><rect class="b" x="2.6" y="3.4" width="18.8" height="17.2" rx="3"/><path class="a" d="M2.6 9.1h18.8v2.2H2.6Zm0 5.7h18.8v2.2H2.6ZM8.3 3.4h2.2v17.2H8.3Zm5.2 0h2.2v17.2h-2.2Z"/><circle class="a" cx="5.5" cy="6.2" r="1.15"/><circle class="a" cx="18.5" cy="17.8" r="1.15"/></svg>',
+    "occupied": '<svg class="stat-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="b" d="M12 21.4S4 15.6 4 9.6A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8 3.6c0 6-8 11.8-8 11.8Z"/><path class="a" d="M12 18.6S6.8 14.4 6.8 10a2.9 2.9 0 0 1 5.2-1.8A2.9 2.9 0 0 1 17.2 10c0 4.4-5.2 8.6-5.2 8.6Z"/></svg>',
+    "egg": '<svg class="stat-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="b" d="M12 2.4c3.4 0 6.8 5.4 6.8 10.6a6.8 6.8 0 1 1-13.6 0C5.2 7.8 8.6 2.4 12 2.4Z"/><path class="a" d="M8.2 13.4c1.2-1 2.4-1 3.8 0s2.6 1 3.8 0c-.4 3-1.9 4.8-3.8 4.8s-3.4-1.8-3.8-4.8Z"/></svg>',
+    "squab": '<svg class="stat-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="b" d="M5 15.5c-1.8-.4-3.2-1.6-4-3.4 1.7.1 3.2.7 4.4 1.7-.6-3.6.7-7 3.4-9.4C11 2.5 13.8 1.7 16.4 2l2.2-2a.9.9 0 0 1 1.4.7l.4 1.5c.9.3 1.7.8 2.4 1.6l2.9.7a.9.9 0 0 1 0 1.7l-2.9.8c-.3 2.7-1.8 5-4 6.5.4 1.8-.2 3.7-1.5 5-1.8 1.8-4.4 2.5-6.8 1.8l-4.7 1.5a.9.9 0 0 1-.9-1.4l2.3-2.2c-.7-.6-1.3-1.4-1.7-2.3Z"/><circle class="c" cx="17.6" cy="5.6" r=".95"/><path class="a" d="M9 14.6c2.3-2.7 5.8-3.9 9.3-3.2-1.4 2.3-3.8 3.8-6.6 4-1.1.1-2-.2-2.7-.8Z"/></svg>',
+    "money": '<svg class="stat-svg" viewBox="0 0 24 24" aria-hidden="true"><circle class="b" cx="12" cy="12" r="9.4"/><circle class="a" cx="12" cy="12" r="7.2"/><path class="c" d="M14.9 9.1a3.4 3.4 0 1 0 0 5.8h1.6v-1.9h-1.9a1.5 1.5 0 1 1 0-3h1.9V8.1h-1.6Z" transform="translate(-1.4 .4)"/></svg>'
+  };
   $("#homeStats").innerHTML = [
-    [num(DB.cages.length), "عين سلاكة"],
-    [num(occupied), "عين مشغولة"],
-    [num(incubating), "دورة حضانة شغالة"],
-    [num(squabs), "زغلول في العش"],
-    [money(income - expense), "صافي المزرعة"]
-  ].map((x) => '<div class="stat"><div class="num">' + x[0] + '</div><div class="lbl">' + x[1] + "</div></div>").join("");
+    [num(DB.cages.length), "عين سلاكة", "cages"],
+    [num(occupied), "عين مشغولة", "occupied"],
+    [num(incubating), "دورة حضانة شغالة", "egg"],
+    [num(squabs), "زغلول في العش", "squab"],
+    [money(income - expense), "صافي المزرعة", "money"]
+  ].map((x) => '<div class="stat"><span class="stat-icon">' + STAT_ICONS[x[2]] + '</span><div class="num">' + x[0] + '</div><div class="lbl">' + x[1] + "</div></div>").join("");
   const alerts = upcomingAlerts();
   $("#homeAlerts").innerHTML = alerts.length
-    ? alerts.map((a) => '<div class="card alert-card"><svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></svg><span>' + esc(a.text) + "</span></div>").join("")
+    ? alerts.map((a) => '<div class="card alert-card"><span class="alert-chip"><svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="a" d="M12 2.6a6.6 6.6 0 0 1 6.6 6.6c0 4.6 1.5 6.3 2.4 7.2a1.3 1.3 0 0 1-.9 2.2H3.9a1.3 1.3 0 0 1-.9-2.2c.9-.9 2.4-2.6 2.4-7.2A6.6 6.6 0 0 1 12 2.6Z"/><path class="b" d="M9.4 20.6a2.7 2.7 0 0 0 5.2 0Z"/><circle class="c" cx="12" cy="5.4" r="1.2"/></svg></span><span>' + esc(a.text) + "</span></div>").join("")
     : '<div class="card muted">مفيش فقس أو فطام قريب في الـ3 أيام الجاية.</div>';
 }
 

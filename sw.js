@@ -1,5 +1,5 @@
 /* Service Worker: تشغيل البرنامج من غير إنترنت بعد أول فتح */
-const CACHE = "pigeon-farm-v4";
+const CACHE = "pigeon-farm-v6";
 const FILES = [
   "./",
   "./index.html",

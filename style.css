@@ -61,13 +61,6 @@ html.logged-in .auth-screen,body.logged-in .auth-screen{display:none!important}
 html.logged-in #app,body.logged-in #app{display:block!important}
 .brand{display:flex;align-items:center;gap:.5em}
 .brand-logo{width:30px;height:30px;border-radius:8px;display:block}
-.tabbar{box-shadow:0 -4px 18px rgba(20,60,40,.08);padding:.35rem .3rem calc(.35rem + env(safe-area-inset-bottom))}
-.tabbar button{gap:.15rem;border-radius:12px;padding:.45em 0 .35em;transition:background .15s,color .15s}
-.tabbar button .tab-icon{width:22px;height:22px;flex:none}
-.tabbar button.active{color:var(--green);background:#e2f1e8}
-.tabbar button:active{background:#eef4f0}
-.alert-card{display:flex;gap:.6em;align-items:flex-start}
-.alert-card .alert-icon{width:20px;height:20px;flex:none;color:var(--mid);margin-top:.15em}
 
 /* التطبيق */
 .topbar{
@@ -77,20 +70,122 @@ html.logged-in #app,body.logged-in #app{display:block!important}
 .topbar .brand{font-weight:800;font-size:1.1rem}
 .topbar .btn.ghost{color:#fff}
 main{max-width:980px;margin:0 auto;padding:1rem 1rem 6.5rem}
+/* أيقونات ذهبية فاخرة على أخضر غامق — أسلوب فخم */
+.tab-icon .a,.head-svg .a,.stat-svg .a,.alert-icon .a{fill:#d9a93c}
+.tab-icon .b,.head-svg .b,.stat-svg .b,.alert-icon .b{fill:#f0d488}
+.tab-icon .c,.head-svg .c,.stat-svg .c,.alert-icon .c{fill:#0d3b28}
 .tabbar{
-  position:fixed;bottom:0;inset-inline:0;z-index:10;display:flex;
-  background:#fff;border-top:1px solid var(--border);
-  padding-bottom:env(safe-area-inset-bottom);
+  position:fixed;bottom:0;inset-inline:0;z-index:10;display:flex;gap:.15rem;
+  background:linear-gradient(180deg,#11452f,#0a2f20);
+  border-top:1px solid rgba(217,169,60,.45);
+  box-shadow:0 -10px 30px rgba(4,32,20,.45);
+  padding:.45rem .35rem calc(.45rem + env(safe-area-inset-bottom));
 }
 .tabbar button{
-  flex:1;background:none;border:none;cursor:pointer;padding:.45em 0 .35em;
-  font-size:1.15rem;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:0;
+  flex:1;background:none;border:none;cursor:pointer;padding:.15rem 0 .1rem;
+  color:#b9cdbf;display:flex;flex-direction:column;align-items:center;gap:.22rem;
+  -webkit-tap-highlight-color:transparent;
 }
-.tabbar button span{font-size:.72rem;font-weight:600}
-.tabbar button.active{color:var(--green)}
+.tabbar .icon-wrap{
+  width:46px;height:36px;border-radius:13px;display:grid;place-items:center;
+  background:linear-gradient(150deg,rgba(240,212,136,.14),rgba(217,169,60,.05));
+  border:1px solid rgba(217,169,60,.28);
+  box-shadow:inset 0 1px 0 rgba(255,235,190,.18);
+  transition:transform .18s ease,background .18s ease,box-shadow .18s ease;
+}
+.tabbar .tab-icon{width:25px;height:25px;flex:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
+.tabbar .tab-label{font-size:.7rem;font-weight:700;letter-spacing:.1px}
+.tabbar button.active{color:#f0d488}
+.tabbar button.active .icon-wrap{
+  background:linear-gradient(150deg,#f0d488,#c9962e);
+  border-color:#f0d488;
+  box-shadow:0 8px 18px rgba(201,150,46,.45),inset 0 1px 0 rgba(255,255,255,.55);
+  transform:translateY(-3px);
+}
+.tabbar button.active .tab-icon .a{fill:#0a2f20}
+.tabbar button.active .tab-icon .b{fill:#17573a}
+.tabbar button.active .tab-icon .c{fill:#f0d488}
+.tabbar button:active .icon-wrap{transform:scale(.94)}
+.head-with-icon{display:flex;align-items:center;gap:.55em}
+.head-icon{
+  width:38px;height:38px;border-radius:12px;display:inline-grid;place-items:center;flex:none;
+  background:linear-gradient(150deg,#11452f,#0a2f20);
+  border:1px solid rgba(217,169,60,.4);
+  box-shadow:0 4px 10px rgba(10,47,32,.3),inset 0 1px 0 rgba(240,212,136,.25);
+}
+.head-svg{width:23px;height:23px}
+.alert-card{display:flex;gap:.65em;align-items:center}
+.alert-chip{
+  width:38px;height:38px;border-radius:12px;display:inline-grid;place-items:center;flex:none;
+  background:linear-gradient(150deg,#11452f,#0a2f20);
+  border:1px solid rgba(217,169,60,.4);
+  box-shadow:0 4px 10px rgba(10,47,32,.3),inset 0 1px 0 rgba(240,212,136,.25);
+}
+.alert-chip .alert-icon{width:23px;height:23px}
+/* التطبيق */
+.topbar{
+  position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;gap:.5em;flex-wrap:wrap;
+  background:var(--green);color:#fff;padding:.6em 1em;
+}
+.topbar .brand{font-weight:800;font-size:1.1rem}
+.topbar .btn.ghost{color:#fff}
+main{max-width:980px;margin:0 auto;padding:1rem 1rem 6.5rem}
+/* أيقونات duotone زمردية داخل مربعات مدوّرة — أسلوب تطبيقات مالية فاخرة */
+.tab-icon .a,.head-svg .a,.stat-svg .a,.alert-icon .a{fill:#0e7a52}
+.tab-icon .b,.head-svg .b,.stat-svg .b,.alert-icon .b{fill:#7fd1ae}
+.tab-icon .c,.head-svg .c,.stat-svg .c,.alert-icon .c{fill:#eaf7f0}
+.tabbar{
+  position:fixed;bottom:0;inset-inline:0;z-index:10;display:flex;gap:.15rem;
+  background:rgba(255,255,255,.96);backdrop-filter:blur(10px);
+  border-top:1px solid #e3efe7;
+  box-shadow:0 -8px 28px rgba(10,70,45,.13);
+  padding:.45rem .35rem calc(.45rem + env(safe-area-inset-bottom));
+}
+.tabbar button{
+  flex:1;background:none;border:none;cursor:pointer;padding:.15rem 0 .1rem;
+  color:#7b8a80;display:flex;flex-direction:column;align-items:center;gap:.22rem;
+  -webkit-tap-highlight-color:transparent;
+}
+.tabbar .icon-wrap{
+  width:46px;height:36px;border-radius:13px;display:grid;place-items:center;
+  background:linear-gradient(150deg,#eef8f2,#dff2e7);
+  box-shadow:inset 0 1px 0 #fff,0 2px 6px rgba(14,122,82,.10);
+  transition:transform .18s ease,background .18s ease,box-shadow .18s ease;
+}
+.tabbar .tab-icon{width:25px;height:25px;flex:none;filter:drop-shadow(0 1px 1px rgba(10,70,45,.18))}
+.tabbar .tab-label{font-size:.7rem;font-weight:700;letter-spacing:.1px}
+.tabbar button.active{color:#0b5c3e}
+.tabbar button.active .icon-wrap{
+  background:linear-gradient(150deg,#12a06a,#0b6b45);
+  box-shadow:0 7px 16px rgba(11,107,69,.38),inset 0 1px 0 rgba(255,255,255,.35);
+  transform:translateY(-3px);
+}
+.tabbar button.active .tab-icon .a{fill:#ffffff}
+.tabbar button.active .tab-icon .b{fill:#a9e6c8}
+.tabbar button.active .tab-icon .c{fill:#0b6b45}
+.tabbar button:active .icon-wrap{transform:scale(.94)}
+.head-with-icon{display:flex;align-items:center;gap:.55em}
+.head-icon{
+  width:38px;height:38px;border-radius:12px;display:inline-grid;place-items:center;flex:none;
+  background:linear-gradient(150deg,#eef8f2,#d9f0e3);
+  box-shadow:inset 0 1px 0 #fff,0 3px 8px rgba(14,122,82,.14);
+}
+.head-svg{width:23px;height:23px}
+.alert-card{display:flex;gap:.65em;align-items:center}
+.alert-chip{
+  width:38px;height:38px;border-radius:12px;display:inline-grid;place-items:center;flex:none;
+  background:linear-gradient(150deg,#fff6e0,#fdeec4);
+  box-shadow:inset 0 1px 0 #fff,0 3px 8px rgba(180,120,10,.16);
+}
+.alert-chip .alert-icon{width:23px;height:23px}
+.alert-chip .alert-icon .a{fill:#c47b08}
+.alert-chip .alert-icon .b{fill:#f2c14e}
+.alert-chip .alert-icon .c{fill:#fff6e0}
 
 .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.7em;margin:.6em 0 1em}
-.stat{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:.8em;text-align:center}
+.stat{background:linear-gradient(160deg,var(--card),#fbf7ea);border:1px solid #eadfc0;border-radius:18px;padding:.95em .8em;text-align:center;box-shadow:0 4px 14px rgba(14,122,82,.07)}
+.stat-icon{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;margin:0 auto .45em;background:linear-gradient(150deg,#11452f,#0a2f20);border:1px solid rgba(217,169,60,.4);box-shadow:0 5px 12px rgba(10,47,32,.3),inset 0 1px 0 rgba(240,212,136,.25)}
+.stat-svg{width:27px;height:27px}
 .stat .num{font-size:1.45rem;font-weight:800;color:var(--green-dark)}
 .stat .lbl{color:var(--muted);font-size:.88rem}
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:1em;margin:.7em 0}
@@ -141,5 +236,5 @@ main{max-width:980px;margin:0 auto;padding:1rem 1rem 6.5rem}
   input,select,textarea,.btn,.tabbar{background:#232b27;color:var(--text)}
   .auth-screen{background:linear-gradient(160deg,#18241d,var(--bg))}
   .warn{background:#2e2a18;border-color:#5c5326}
-  .tabbar button.active{background:#23402f}
+  .stat{background:linear-gradient(160deg,#1e2421,#1b2a21);border-color:#2c3a32}
 }
