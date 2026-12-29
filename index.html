@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b6b4a">
+<meta name="description" content="برنامج إدارة مزرعة حمام: عيون سلاكة، بيض وفقس وزغاليل، حركة، حسابات، تقرير تقييم، ودكتور أعراض.">
+<title>برنامج إدارة مزرعة حمام</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- شاشة تسجيل الدخول -->
+<section id="authScreen" class="auth-screen">
+  <div class="auth-card">
+    <div class="auth-logo" aria-hidden="true">🕊️</div>
+    <h1>برنامج إدارة مزرعة حمام</h1>
+    <p id="authHint" class="muted"></p>
+    <form id="authForm">
+      <label for="pinInput">الرقم السري</label>
+      <input id="pinInput" type="password" inputmode="numeric" autocomplete="current-password"
+             minlength="4" maxlength="12" placeholder="••••" required>
+      <div id="pinConfirmWrap" hidden>
+        <label for="pinConfirm">تأكيد الرقم السري</label>
+        <input id="pinConfirm" type="password" inputmode="numeric" autocomplete="new-password"
+               minlength="4" maxlength="12" placeholder="••••">
+      </div>
+      <p id="authError" class="error" role="alert"></p>
+      <button type="submit" class="btn primary big" id="authSubmit">دخول</button>
+    </form>
+    <p class="muted small">الرقم السري بيتحفظ على الجهاز ده بس، والبيانات كلها على موبايلك.</p>
+  </div>
+</section>
+
+<!-- التطبيق -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand"><span aria-hidden="true">🕊️</span> مزرعة الحمام</div>
+    <button id="logoutBtn" class="btn ghost">تسجيل خروج</button>
+  </header>
+
+  <main id="main">
+    <!-- الرئيسية -->
+    <section class="tab-page" data-page="home">
+      <h2>نظرة سريعة</h2>
+      <div id="homeStats" class="stats-grid"></div>
+      <h3>تنبيهات قريبة</h3>
+      <div id="homeAlerts" class="card-list"></div>
+    </section>
+
+    <!-- العيون -->
+    <section class="tab-page" data-page="cages" hidden>
+      <div class="page-head">
+        <h2>عيون السلاكة</h2>
+        <button id="addCageBtn" class="btn primary">+ عين جديدة</button>
+      </div>
+      <input id="cageSearch" type="search" placeholder="ابحث برقم العين أو رقم الدبلة أو النوع…">
+      <div id="cageGrid" class="cage-grid"></div>
+    </section>
+
+    <!-- تفاصيل عين -->
+    <section class="tab-page" data-page="cageDetail" hidden>
+      <button class="btn ghost" id="backToCages">→ رجوع للعيون</button>
+      <div id="cageDetailBody"></div>
+    </section>
+
+    <!-- الحركة -->
+    <section class="tab-page" data-page="movements" hidden>
+      <h2>حركة دخول وخروج الحمام</h2>
+      <form id="movementForm" class="card form-card">
+        <label>النوع
+          <select id="mvType" required>
+            <option value="شراء">شراء (دخول)</option>
+            <option value="بيع">بيع (خروج)</option>
+            <option value="نفوق">نفوق (خروج)</option>
+            <option value="استبعاد">استبعاد (خروج)</option>
+            <option value="هدية واردة">هدية واردة (دخول)</option>
+            <option value="هدية صادرة">هدية صادرة (خروج)</option>
+          </select>
+        </label>
+        <label>العدد <input id="mvCount" type="number" min="1" value="1" required></label>
+        <label>التاريخ <input id="mvDate" type="date" required></label>
+        <label>العين (اختياري) <select id="mvCage"></select></label>
+        <label>المبلغ بالجنيه (اختياري) <input id="mvAmount" type="number" min="0" step="0.01" placeholder="0"></label>
+        <label class="wide">ملاحظات <input id="mvNotes" type="text" placeholder="مثال: جوز بلدي من السوق"></label>
+        <label class="check wide"><input id="mvToAccounts" type="checkbox" checked> تسجيل المبلغ في الحسابات</label>
+        <button class="btn primary" type="submit">تسجيل الحركة</button>
+      </form>
+      <div id="movementSummary" class="stats-grid"></div>
+      <div id="movementList" class="card-list"></div>
+    </section>
+
+    <!-- الحسابات -->
+    <section class="tab-page" data-page="accounts" hidden>
+      <h2>الحسابات</h2>
+      <form id="txForm" class="card form-card">
+        <label>النوع
+          <select id="txType" required>
+            <option value="مصروف">مصروف</option>
+            <option value="إيراد">إيراد</option>
+          </select>
+        </label>
+        <label>البند
+          <select id="txCategory">
+            <option>علف</option><option>أدوية وتحصينات</option><option>شراء حمام</option>
+            <option>بيع حمام/زغاليل</option><option>معدات وسلاكات</option><option>نقل</option><option>أخرى</option>
+          </select>
+        </label>
+        <label>المبلغ بالجنيه <input id="txAmount" type="number" min="0.01" step="0.01" required></label>
+        <label>التاريخ <input id="txDate" type="date" required></label>
+        <label>العين (اختياري) <select id="txCage"></select></label>
+        <label class="wide">ملاحظات <input id="txNotes" type="text"></label>
+        <button class="btn primary" type="submit">تسجيل</button>
+      </form>
+      <div id="accountSummary" class="stats-grid"></div>
+      <h3>عائد كل عين</h3>
+      <div id="cageReturns" class="card-list"></div>
+      <h3>آخر الحركات المالية</h3>
+      <div id="txList" class="card-list"></div>
+    </section>
+
+    <!-- التقرير -->
+    <section class="tab-page" data-page="report" hidden>
+      <h2>تقرير تقييم العيون</h2>
+      <p class="muted">الدرجة من 100 على معايير عالمية: الزوج الجيد بينتج 10–14 زغلول في السنة.
+      التقييم بيجمع الإنتاج السنوي، نسبة الفقس، نسبة نجاح الفطام، وصافي عائد العين.</p>
+      <div id="reportSummary" class="stats-grid"></div>
+      <div id="reportList" class="card-list"></div>
+    </section>
+
+    <!-- الدكتور -->
+    <section class="tab-page" data-page="doctor" hidden>
+      <h2>دكتور الحمام</h2>
+      <p class="warn">⚠️ ده تشخيص مبدئي إرشادي من قاعدة أعراض مدمجة، مش بديل عن طبيب بيطري.
+      لو الحالة خطيرة أو منتشرة في القطيع، اعزل المصاب وراجع بيطري بسرعة.</p>
+      <form id="doctorForm" class="card form-card">
+        <label class="wide">اكتب الأعراض اللي شايفها
+          <textarea id="docSymptoms" rows="3" placeholder="مثال: إسهال أخضر، خمول، مش بياكل، التواء رقبة…"></textarea>
+        </label>
+        <fieldset class="wide">
+          <legend>أو علّم على الأعراض</legend>
+          <div id="docChecks" class="checks"></div>
+        </fieldset>
+        <label class="wide">صورة الحمامة أو الزرق (اختياري)
+          <input id="docPhoto" type="file" accept="image/*" capture="environment">
+        </label>
+        <img id="docPhotoPreview" class="photo-preview" alt="معاينة الصورة" hidden>
+        <p class="muted small wide">الصورة بتتعرض للمعاينة والحفظ مع الاستشارة على جهازك،
+        والتشخيص المبدئي بيتبني على الأعراض المكتوبة والمُعلَّمة.</p>
+        <button class="btn primary" type="submit">شخّص</button>
+      </form>
+      <div id="doctorResult"></div>
+      <h3>استشارات سابقة</h3>
+      <div id="consultList" class="card-list"></div>
+    </section>
+
+    <!-- الإعدادات -->
+    <section class="tab-page" data-page="settings" hidden>
+      <h2>الإعدادات والنسخة الاحتياطية</h2>
+      <div class="card">
+        <h3>نسخة احتياطية</h3>
+        <p class="muted">البيانات محفوظة على الجهاز ده بس. صدّر نسخة JSON واحتفظ بيها،
+        وتقدر تستوردها على أي جهاز تاني.</p>
+        <div class="row">
+          <button id="exportBtn" class="btn primary">تصدير نسخة احتياطية</button>
+          <label class="btn">استيراد نسخة
+            <input id="importFile" type="file" accept="application/json,.json" hidden>
+          </label>
+        </div>
+        <p id="backupMsg" class="muted"></p>
+      </div>
+      <div class="card">
+        <h3>تغيير الرقم السري</h3>
+        <form id="pinChangeForm" class="form-card flat">
+          <label>الرقم الحالي <input id="pinOld" type="password" inputmode="numeric" required></label>
+          <label>الرقم الجديد <input id="pinNew" type="password" inputmode="numeric" minlength="4" maxlength="12" required></label>
+          <button class="btn" type="submit">تغيير</button>
+          <p id="pinChangeMsg" class="muted"></p>
+        </form>
+      </div>
+      <div class="card">
+        <h3>إعدادات الإنتاج</h3>
+        <form id="prodSettingsForm" class="form-card flat">
+          <label>أيام الحضانة لحد الفقس <input id="setIncubation" type="number" min="10" max="30" required></label>
+          <label>أيام من الفقس لحد الفطام <input id="setWeaning" type="number" min="14" max="60" required></label>
+          <label>سعر الزغلول التقديري (جنيه) <input id="setSquabPrice" type="number" min="0" step="0.01" required></label>
+          <button class="btn" type="submit">حفظ</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="أقسام البرنامج">
+    <button data-tab="home" class="active">🏠<span>الرئيسية</span></button>
+    <button data-tab="cages">🕊️<span>العيون</span></button>
+    <button data-tab="movements">↔️<span>الحركة</span></button>
+    <button data-tab="accounts">💰<span>الحسابات</span></button>
+    <button data-tab="report">📊<span>التقرير</span></button>
+    <button data-tab="doctor">🩺<span>الدكتور</span></button>
+    <button data-tab="settings">⚙️<span>الإعدادات</span></button>
+  </nav>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,792 @@
+"use strict";
+/* برنامج إدارة مزرعة حمام — PWA مستقل، البيانات في localStorage على الجهاز */
+
+const LS_KEY = "pigeonFarmApp.v1";
+const SESSION_KEY = "pigeonFarmApp.session";
+
+/* ---------- أدوات عامة ---------- */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (v) => String(v == null ? "" : v)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const todayISO = () => {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+};
+const addDays = (iso, days) => {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + Number(days || 0));
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+};
+const daysBetween = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
+const fmtDate = (iso) => {
+  if (!iso) return "—";
+  const d = new Date(iso + "T12:00:00");
+  return isNaN(d) ? iso : d.toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" });
+};
+const money = (n) => (Number(n) || 0).toLocaleString("ar-EG", { maximumFractionDigits: 2 }) + " جنيه";
+const num = (n) => (Number(n) || 0).toLocaleString("ar-EG");
+
+let toastTimer = null;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+/* ---------- البيانات ---------- */
+function emptyCage(no) {
+  return {
+    id: uid(), no: no, type: "", maleRing: "", femaleRing: "",
+    status: "فاضية", pairSince: "", notes: "",
+    cycles: [] /* كل دورة: {id, laidDate, eggCount, hatchDate, hatchedCount, weanDate, weanedCount, status} */
+  };
+}
+function defaultData() {
+  const cages = [];
+  for (let i = 1; i <= 30; i++) cages.push(emptyCage(i));
+  return {
+    version: 1,
+    pinHash: "",
+    settings: { incubationDays: 18, weaningDays: 28, squabPrice: 150 },
+    cages: cages,
+    movements: [],     /* {id,type,count,date,cageId,amount,notes} */
+    transactions: [],  /* {id,type,category,amount,date,cageId,notes} */
+    consultations: []  /* {id,date,symptoms,photoName,results:[{name,score}]} */
+  };
+}
+let DB = load();
+function load() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return defaultData();
+    const d = JSON.parse(raw);
+    const base = defaultData();
+    return Object.assign(base, d, {
+      settings: Object.assign(base.settings, d.settings || {}),
+      cages: Array.isArray(d.cages) && d.cages.length ? d.cages : base.cages,
+      movements: d.movements || [], transactions: d.transactions || [],
+      consultations: d.consultations || []
+    });
+  } catch (e) { return defaultData(); }
+}
+function save() { localStorage.setItem(LS_KEY, JSON.stringify(DB)); }
+const cageById = (id) => DB.cages.find((c) => c.id === id) || null;
+const cageLabel = (c) => c ? "عين " + c.no : "المزرعة كلها";
+
+/* ---------- الرقم السري ---------- */
+async function hashPin(pin) {
+  const text = "pigeon-farm::" + pin;
+  if (window.crypto && crypto.subtle) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0;
+  return "fallback-" + h.toString(16);
+}
+function setupAuth() {
+  const firstTime = !DB.pinHash;
+  $("#authHint").textContent = firstTime
+    ? "أول مرة تفتح البرنامج: اعمل رقم سري من 4 أرقام على الأقل، وهتدخل بيه كل مرة."
+    : "ادخل الرقم السري عشان تفتح البرنامج.";
+  $("#pinConfirmWrap").hidden = !firstTime;
+  $("#authSubmit").textContent = firstTime ? "إنشاء الرقم السري والدخول" : "دخول";
+  $("#authForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pin = $("#pinInput").value.trim();
+    const err = $("#authError");
+    err.textContent = "";
+    if (pin.length < 4) { err.textContent = "الرقم السري لازم يكون 4 أرقام على الأقل."; return; }
+    if (!DB.pinHash) {
+      if (pin !== $("#pinConfirm").value.trim()) { err.textContent = "التأكيد مش زي الرقم السري، جرّب تاني."; return; }
+      DB.pinHash = await hashPin(pin);
+      save();
+    } else if ((await hashPin(pin)) !== DB.pinHash) {
+      err.textContent = "الرقم السري غلط، جرّب تاني.";
+      return;
+    }
+    sessionStorage.setItem(SESSION_KEY, "1");
+    enterApp();
+  });
+  $("#logoutBtn").addEventListener("click", () => {
+    sessionStorage.removeItem(SESSION_KEY);
+    $("#app").hidden = true;
+    $("#authScreen").hidden = false;
+    $("#pinInput").value = "";
+    setupAuthLabelsOnly();
+  });
+}
+function setupAuthLabelsOnly() {
+  $("#authHint").textContent = "ادخل الرقم السري عشان تفتح البرنامج.";
+  $("#pinConfirmWrap").hidden = true;
+  $("#authSubmit").textContent = "دخول";
+}
+function enterApp() {
+  $("#authScreen").hidden = true;
+  $("#app").hidden = false;
+  renderAll();
+}
+
+/* ---------- التنقل بين الأقسام ---------- */
+let currentCageId = null;
+function showPage(name) {
+  $$(".tab-page").forEach((p) => { p.hidden = p.dataset.page !== name; });
+  const tabName = name === "cageDetail" ? "cages" : name;
+  $$(".tabbar button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+  window.scrollTo(0, 0);
+}
+function setupTabs() {
+  $$(".tabbar button").forEach((b) => b.addEventListener("click", () => {
+    showPage(b.dataset.tab);
+    renderAll();
+  }));
+  $("#backToCages").addEventListener("click", () => { showPage("cages"); renderCages(); });
+}
+
+/* ---------- حسابات الإنتاج والعائد ---------- */
+function cageStats(cage) {
+  const cycles = cage.cycles || [];
+  let eggs = 0, hatched = 0, weaned = 0;
+  cycles.forEach((cy) => {
+    eggs += Number(cy.eggCount) || 0;
+    hatched += Number(cy.hatchedCount) || 0;
+    weaned += Number(cy.weanedCount) || 0;
+  });
+  const tx = DB.transactions.filter((t) => t.cageId === cage.id);
+  const income = tx.filter((t) => t.type === "إيراد").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const expense = tx.filter((t) => t.type === "مصروف").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const estimatedProductionValue = weaned * (Number(DB.settings.squabPrice) || 0);
+  /* إنتاج سنوي تقديري من تاريخ أول دورة أو دخول الزوج */
+  let annualSquabs = null;
+  const start = cage.pairSince || (cycles.length ? cycles.map((c) => c.laidDate).sort()[0] : "");
+  if (start && weaned > 0) {
+    const days = Math.max(daysBetween(start, todayISO()), 1);
+    annualSquabs = weaned * 365 / days;
+  }
+  return {
+    cycles: cycles.length, eggs, hatched, weaned,
+    hatchRate: eggs ? hatched / eggs : null,
+    weanRate: hatched ? weaned / hatched : null,
+    income, expense, net: income - expense,
+    estimatedProductionValue, annualSquabs
+  };
+}
+/* درجة من 100: إنتاج سنوي 40 + نسبة فقس 25 + نجاح فطام 20 + صافي عائد 15 */
+function cageScore(cage) {
+  const s = cageStats(cage);
+  const parts = [];
+  let score = 0, maxPossible = 0;
+  if (s.annualSquabs != null) {
+    const p = Math.min(s.annualSquabs / 12, 1) * 40; /* 12 زغلول/سنة = كامل (المعيار 10–14) */
+    score += p; maxPossible += 40;
+    parts.push({ label: "الإنتاج السنوي التقديري", value: s.annualSquabs.toFixed(1) + " زغلول/سنة (المعيار العالمي 10–14)", points: p, of: 40 });
+  } else {
+    parts.push({ label: "الإنتاج السنوي التقديري", value: "لسه مفيش زغاليل مفطومة مسجلة", points: 0, of: 40 });
+    maxPossible += 40;
+  }
+  if (s.hatchRate != null) {
+    const p = s.hatchRate * 25;
+    score += p; maxPossible += 25;
+    parts.push({ label: "نسبة الفقس", value: Math.round(s.hatchRate * 100) + "% من البيض", points: p, of: 25 });
+  } else { maxPossible += 25; parts.push({ label: "نسبة الفقس", value: "لسه مفيش بيض مسجل", points: 0, of: 25 }); }
+  if (s.weanRate != null) {
+    const p = s.weanRate * 20;
+    score += p; maxPossible += 20;
+    parts.push({ label: "نجاح الفطام", value: Math.round(s.weanRate * 100) + "% من اللي فقس اتفطم", points: p, of: 20 });
+  } else { maxPossible += 20; parts.push({ label: "نجاح الفطام", value: "لسه مفيش فقس مسجل", points: 0, of: 20 }); }
+  const netBasis = s.net + s.estimatedProductionValue;
+  const pNet = netBasis > 0 ? Math.min(netBasis / 1000, 1) * 15 : 0;
+  score += pNet; maxPossible += 15;
+  parts.push({ label: "العائد (صافي + قيمة الإنتاج التقديرية)", value: money(netBasis), points: pNet, of: 15 });
+
+  const total = Math.round(score);
+  const hasData = s.cycles > 0;
+  const verdict = !hasData ? "لسه مفيش بيانات"
+    : total >= 70 ? "احتفظ" : total >= 45 ? "راقب" : "استبعد";
+  return { total, verdict, parts, stats: s };
+}
+function verdictBadge(v) {
+  const cls = v === "احتفظ" ? "ok" : v === "راقب" ? "mid" : v === "استبعد" ? "bad" : "grey";
+  return '<span class="badge ' + cls + '">' + esc(v) + "</span>";
+}
+function upcomingAlerts() {
+  const alerts = [];
+  const today = todayISO();
+  DB.cages.forEach((cage) => {
+    (cage.cycles || []).forEach((cy) => {
+      if (cy.status === "حضانة" && cy.hatchDate) {
+        const d = daysBetween(today, cy.hatchDate);
+        if (d <= 3) alerts.push({ date: cy.hatchDate, text: "عين " + cage.no + ": فقس متوقع " + (d < 0 ? "من " + Math.abs(d) + " يوم (متأخر)" : d === 0 ? "النهاردة" : "بعد " + d + " يوم") + " (" + fmtDate(cy.hatchDate) + ")" });
+      }
+      if (cy.status === "زغاليل" && cy.weanDate) {
+        const d = daysBetween(today, cy.weanDate);
+        if (d <= 3) alerts.push({ date: cy.weanDate, text: "عين " + cage.no + ": فطام متوقع " + (d < 0 ? "من " + Math.abs(d) + " يوم (متأخر)" : d === 0 ? "النهاردة" : "بعد " + d + " يوم") + " (" + fmtDate(cy.weanDate) + ")" });
+      }
+    });
+  });
+  return alerts.sort((a, b) => a.date < b.date ? -1 : 1);
+}
+
+/* ---------- الرئيسية ---------- */
+function renderHome() {
+  const occupied = DB.cages.filter((c) => c.status !== "فاضية").length;
+  const incubating = DB.cages.reduce((s, c) => s + (c.cycles || []).filter((cy) => cy.status === "حضانة").length, 0);
+  const squabs = DB.cages.reduce((s, c) => s + (c.cycles || []).filter((cy) => cy.status === "زغاليل")
+    .reduce((a, cy) => a + (Number(cy.hatchedCount) || 0), 0), 0);
+  const income = DB.transactions.filter((t) => t.type === "إيراد").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const expense = DB.transactions.filter((t) => t.type === "مصروف").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  $("#homeStats").innerHTML = [
+    [num(DB.cages.length), "عين سلاكة"],
+    [num(occupied), "عين مشغولة"],
+    [num(incubating), "دورة حضانة شغالة"],
+    [num(squabs), "زغلول في العش"],
+    [money(income - expense), "صافي المزرعة"]
+  ].map((x) => '<div class="stat"><div class="num">' + x[0] + '</div><div class="lbl">' + x[1] + "</div></div>").join("");
+  const alerts = upcomingAlerts();
+  $("#homeAlerts").innerHTML = alerts.length
+    ? alerts.map((a) => '<div class="card">🔔 ' + esc(a.text) + "</div>").join("")
+    : '<div class="card muted">مفيش فقس أو فطام قريب في الـ3 أيام الجاية.</div>';
+}
+
+/* ---------- العيون ---------- */
+function cageStatusBadge(cage) {
+  const active = (cage.cycles || []).find((cy) => cy.status === "حضانة" || cy.status === "زغاليل");
+  if (active) return '<span class="badge ok">' + (active.status === "حضانة" ? "🥚 حضانة" : "🐣 زغاليل") + "</span>";
+  if (cage.status === "فاضية") return '<span class="badge grey">فاضية</span>';
+  return '<span class="badge mid">' + esc(cage.status) + "</span>";
+}
+function renderCages() {
+  const q = ($("#cageSearch").value || "").trim();
+  const list = DB.cages.filter((c) => !q ||
+    String(c.no).includes(q) || (c.maleRing || "").includes(q) ||
+    (c.femaleRing || "").includes(q) || (c.type || "").includes(q));
+  $("#cageGrid").innerHTML = list.length ? list.map((c) => {
+    const s = cageStats(c);
+    return '<button class="cage-card" data-cage="' + c.id + '">' +
+      '<div class="no">عين ' + c.no + "</div>" +
+      "<div>" + cageStatusBadge(c) + "</div>" +
+      '<div class="meta">' + esc(c.type || "النوع مش متسجل") + "</div>" +
+      '<div class="meta">دكر: ' + esc(c.maleRing || "—") + " · نتاية: " + esc(c.femaleRing || "—") + "</div>" +
+      '<div class="meta">زغاليل مفطومة: ' + num(s.weaned) + "</div></button>";
+  }).join("") : '<p class="muted">مفيش عيون مطابقة للبحث.</p>';
+  $$("#cageGrid [data-cage]").forEach((el) => el.addEventListener("click", () => openCage(el.dataset.cage)));
+}
+function openCage(id) {
+  currentCageId = id;
+  renderCageDetail();
+  showPage("cageDetail");
+}
+function cycleRow(cage, cy) {
+  const hatchInfo = cy.status === "حضانة"
+    ? "الفقس المتوقع: " + fmtDate(cy.hatchDate)
+    : "فقس: " + num(cy.hatchedCount) + " من " + num(cy.eggCount) + " بيضة (" + fmtDate(cy.hatchDate) + ")";
+  const weanInfo = cy.status === "زغاليل"
+    ? "الفطام المتوقع: " + fmtDate(cy.weanDate)
+    : cy.status === "مفطومة" ? "اتفطم: " + num(cy.weanedCount) + " زغلول (" + fmtDate(cy.weanDate) + ")" : "";
+  let actions = "";
+  if (cy.status === "حضانة") {
+    actions = '<div class="row"><label>عدد اللي فقس <input type="number" min="0" max="' + (cy.eggCount || 9) +
+      '" value="' + (cy.eggCount || 2) + '" id="hatchCount-' + cy.id + '" style="width:6em"></label>' +
+      '<button class="btn small-btn primary" data-act="hatch" data-cy="' + cy.id + '">تسجيل الفقس</button>' +
+      '<button class="btn small-btn danger" data-act="fail" data-cy="' + cy.id + '">بيض فاسد/فشل</button></div>';
+  } else if (cy.status === "زغاليل") {
+    actions = '<div class="row"><label>عدد اللي اتفطم <input type="number" min="0" max="' + (cy.hatchedCount || 9) +
+      '" value="' + (cy.hatchedCount || 0) + '" id="weanCount-' + cy.id + '" style="width:6em"></label>' +
+      '<button class="btn small-btn primary" data-act="wean" data-cy="' + cy.id + '">تسجيل الفطام</button></div>';
+  }
+  return '<div class="card"><div class="kv"><span>وضع البيض: ' + fmtDate(cy.laidDate) + " (" + num(cy.eggCount) + ' بيضة)</span>' +
+    '<span class="badge ' + (cy.status === "مفطومة" ? "ok" : cy.status === "فشلت" ? "bad" : "mid") + '">' + esc(cy.status) + "</span></div>" +
+    '<div class="muted">' + esc(hatchInfo) + (weanInfo ? " · " + esc(weanInfo) : "") + "</div>" + actions + "</div>";
+}
+function renderCageDetail() {
+  const cage = cageById(currentCageId);
+  if (!cage) { showPage("cages"); return; }
+  const sc = cageScore(cage);
+  const s = sc.stats;
+  const statuses = ["فاضية", "زوج مقيم", "راحة", "علاج", "مستبعدة"];
+  $("#cageDetailBody").innerHTML =
+    "<h2>عين " + cage.no + " " + cageStatusBadge(cage) + " " + verdictBadge(sc.verdict) + "</h2>" +
+    '<form id="cageForm" class="card form-card">' +
+    '<label>النوع/السلالة <input id="cgType" value="' + esc(cage.type) + '" placeholder="مثال: بلدي، لاحم، زاجل"></label>' +
+    '<label>حالة العين <select id="cgStatus">' +
+      statuses.map((st) => '<option' + (st === cage.status ? " selected" : "") + ">" + st + "</option>").join("") + "</select></label>" +
+    '<label>دبلة الدكر <input id="cgMale" value="' + esc(cage.maleRing) + '"></label>' +
+    '<label>دبلة النتاية <input id="cgFemale" value="' + esc(cage.femaleRing) + '"></label>' +
+    '<label>الزوج دخل العين من <input id="cgSince" type="date" value="' + esc(cage.pairSince) + '"></label>' +
+    '<label>ملاحظات <input id="cgNotes" value="' + esc(cage.notes) + '"></label>' +
+    '<button class="btn primary" type="submit">حفظ بيانات العين</button></form>' +
+
+    '<div class="card"><h3>ملخص العين</h3>' +
+    '<div class="kv"><span>دورات مسجلة</span><b>' + num(s.cycles) + "</b></div>" +
+    '<div class="kv"><span>بيض / فقس / مفطوم</span><b>' + num(s.eggs) + " / " + num(s.hatched) + " / " + num(s.weaned) + "</b></div>" +
+    '<div class="kv"><span>إيرادات العين</span><b>' + money(s.income) + "</b></div>" +
+    '<div class="kv"><span>مصروفات العين</span><b>' + money(s.expense) + "</b></div>" +
+    '<div class="kv"><span>صافي العين</span><b>' + money(s.net) + "</b></div>" +
+    '<div class="kv"><span>درجة التقييم</span><b>' + sc.total + " / 100</b></div></div>" +
+
+    '<form id="cycleForm" class="card form-card"><h3 class="wide" style="margin:0">تسجيل وضع بيض جديد</h3>' +
+    '<label>تاريخ وضع البيض <input id="cyLaid" type="date" value="' + todayISO() + '" required></label>' +
+    '<label>عدد البيض <input id="cyEggs" type="number" min="1" max="6" value="2" required></label>' +
+    '<p class="muted wide" style="margin:0">الفقس المتوقع بعد ' + DB.settings.incubationDays +
+    " يوم، والفطام بعد " + DB.settings.weaningDays + " يوم من الفقس (تقدر تغيّرهم من الإعدادات).</p>" +
+    '<button class="btn primary" type="submit">بدء دورة حضانة</button></form>' +
+
+    "<h3>دورات الإنتاج</h3>" +
+    ((cage.cycles || []).length
+      ? cage.cycles.slice().reverse().map((cy) => cycleRow(cage, cy)).join("")
+      : '<div class="card muted">لسه مفيش دورات مسجلة للعين دي.</div>') +
+    '<div class="row" style="margin-top:1em"><button class="btn danger" id="deleteCageBtn">حذف العين دي</button></div>';
+
+  $("#cageForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    cage.type = $("#cgType").value.trim();
+    cage.status = $("#cgStatus").value;
+    cage.maleRing = $("#cgMale").value.trim();
+    cage.femaleRing = $("#cgFemale").value.trim();
+    cage.pairSince = $("#cgSince").value;
+    cage.notes = $("#cgNotes").value.trim();
+    save(); toast("اتحفظت بيانات عين " + cage.no); renderCageDetail();
+  });
+  $("#cycleForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const laid = $("#cyLaid").value;
+    cage.cycles.push({
+      id: uid(), laidDate: laid, eggCount: Number($("#cyEggs").value) || 2,
+      hatchDate: addDays(laid, DB.settings.incubationDays), hatchedCount: 0,
+      weanDate: "", weanedCount: 0, status: "حضانة"
+    });
+    if (cage.status === "فاضية") cage.status = "زوج مقيم";
+    save(); toast("بدأت دورة حضانة، الفقس المتوقع " + fmtDate(addDays(laid, DB.settings.incubationDays)));
+    renderCageDetail();
+  });
+  $$("#cageDetailBody [data-act]").forEach((btn) => btn.addEventListener("click", () => {
+    const cy = cage.cycles.find((x) => x.id === btn.dataset.cy);
+    if (!cy) return;
+    if (btn.dataset.act === "hatch") {
+      cy.hatchedCount = Math.max(0, Number($("#hatchCount-" + cy.id).value) || 0);
+      cy.hatchDate = todayISO();
+      cy.weanDate = addDays(cy.hatchDate, DB.settings.weaningDays);
+      cy.status = cy.hatchedCount > 0 ? "زغاليل" : "فشلت";
+      toast(cy.hatchedCount > 0 ? "مبروك الفقس! الفطام المتوقع " + fmtDate(cy.weanDate) : "اتسجلت الدورة كفاشلة");
+    } else if (btn.dataset.act === "fail") {
+      cy.status = "فشلت"; cy.hatchedCount = 0;
+      toast("اتسجل فشل الدورة");
+    } else if (btn.dataset.act === "wean") {
+      cy.weanedCount = Math.max(0, Number($("#weanCount-" + cy.id).value) || 0);
+      cy.weanDate = todayISO();
+      cy.status = "مفطومة";
+      toast("اتفطم " + cy.weanedCount + " زغلول من عين " + cage.no);
+    }
+    save(); renderCageDetail();
+  }));
+  $("#deleteCageBtn").addEventListener("click", () => {
+    if (!confirm("متأكد إنك عايز تحذف عين " + cage.no + " بكل بياناتها؟")) return;
+    DB.cages = DB.cages.filter((c) => c.id !== cage.id);
+    save(); showPage("cages"); renderCages(); toast("اتحذفت العين");
+  });
+}
+function setupCages() {
+  $("#cageSearch").addEventListener("input", renderCages);
+  $("#addCageBtn").addEventListener("click", () => {
+    const nextNo = DB.cages.reduce((m, c) => Math.max(m, c.no), 0) + 1;
+    DB.cages.push(emptyCage(nextNo));
+    save(); renderCages(); toast("اتضافت عين " + nextNo);
+  });
+}
+function fillCageSelects() {
+  const opts = '<option value="">المزرعة كلها (من غير عين)</option>' +
+    DB.cages.map((c) => '<option value="' + c.id + '">عين ' + c.no + (c.type ? " — " + esc(c.type) : "") + "</option>").join("");
+  $("#mvCage").innerHTML = opts;
+  $("#txCage").innerHTML = opts;
+}
+
+/* ---------- الحركة ---------- */
+const IN_TYPES = ["شراء", "هدية واردة"];
+function setupMovements() {
+  $("#mvDate").value = todayISO();
+  $("#movementForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const mv = {
+      id: uid(), type: $("#mvType").value,
+      count: Math.max(1, Number($("#mvCount").value) || 1),
+      date: $("#mvDate").value || todayISO(),
+      cageId: $("#mvCage").value || "",
+      amount: Number($("#mvAmount").value) || 0,
+      notes: $("#mvNotes").value.trim()
+    };
+    DB.movements.push(mv);
+    if (mv.amount > 0 && $("#mvToAccounts").checked) {
+      DB.transactions.push({
+        id: uid(),
+        type: mv.type === "بيع" ? "إيراد" : "مصروف",
+        category: mv.type === "بيع" ? "بيع حمام/زغاليل" : "شراء حمام",
+        amount: mv.amount, date: mv.date, cageId: mv.cageId,
+        notes: mv.type + " " + mv.count + (mv.notes ? " — " + mv.notes : "")
+      });
+    }
+    save();
+    e.target.reset();
+    $("#mvDate").value = todayISO();
+    $("#mvToAccounts").checked = true;
+    fillCageSelects();
+    renderMovements(); renderHome();
+    toast("اتسجلت حركة " + mv.type);
+  });
+}
+function renderMovements() {
+  const totalIn = DB.movements.filter((m) => IN_TYPES.includes(m.type)).reduce((s, m) => s + m.count, 0);
+  const totalOut = DB.movements.filter((m) => !IN_TYPES.includes(m.type)).reduce((s, m) => s + m.count, 0);
+  const byType = {};
+  DB.movements.forEach((m) => { byType[m.type] = (byType[m.type] || 0) + m.count; });
+  $("#movementSummary").innerHTML =
+    '<div class="stat"><div class="num">' + num(totalIn) + '</div><div class="lbl">دخول (شراء/هدايا)</div></div>' +
+    '<div class="stat"><div class="num">' + num(totalOut) + '</div><div class="lbl">خروج (بيع/نفوق/استبعاد)</div></div>' +
+    '<div class="stat"><div class="num">' + num(totalIn - totalOut) + '</div><div class="lbl">الصافي</div></div>' +
+    Object.keys(byType).map((t) =>
+      '<div class="stat"><div class="num">' + num(byType[t]) + '</div><div class="lbl">' + esc(t) + "</div></div>").join("");
+  const list = DB.movements.slice().sort((a, b) => a.date < b.date ? 1 : -1);
+  $("#movementList").innerHTML = list.length ? list.map((m) =>
+    '<div class="card"><div class="kv"><span><b>' + esc(m.type) + "</b> — " + num(m.count) + " حمامة</span><span>" + fmtDate(m.date) + "</span></div>" +
+    '<div class="muted">' + esc(cageLabel(cageById(m.cageId))) +
+    (m.amount ? " · " + money(m.amount) : "") + (m.notes ? " · " + esc(m.notes) : "") + "</div>" +
+    '<button class="btn small-btn danger" data-del-mv="' + m.id + '">حذف</button></div>').join("")
+    : '<div class="card muted">لسه مفيش حركة مسجلة.</div>';
+  $$("[data-del-mv]").forEach((b) => b.addEventListener("click", () => {
+    DB.movements = DB.movements.filter((m) => m.id !== b.dataset.delMv);
+    save(); renderMovements();
+  }));
+}
+
+/* ---------- الحسابات ---------- */
+function setupAccounts() {
+  $("#txDate").value = todayISO();
+  $("#txForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    DB.transactions.push({
+      id: uid(), type: $("#txType").value, category: $("#txCategory").value,
+      amount: Number($("#txAmount").value) || 0,
+      date: $("#txDate").value || todayISO(),
+      cageId: $("#txCage").value || "",
+      notes: $("#txNotes").value.trim()
+    });
+    save();
+    e.target.reset();
+    $("#txDate").value = todayISO();
+    fillCageSelects();
+    renderAccounts(); renderHome();
+    toast("اتسجلت الحركة المالية");
+  });
+}
+function renderAccounts() {
+  const income = DB.transactions.filter((t) => t.type === "إيراد").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const expense = DB.transactions.filter((t) => t.type === "مصروف").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const generalExpense = DB.transactions.filter((t) => t.type === "مصروف" && !t.cageId)
+    .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const sharePerCage = DB.cages.length ? generalExpense / DB.cages.length : 0;
+  $("#accountSummary").innerHTML = [
+    [money(income), "إجمالي الإيرادات"],
+    [money(expense), "إجمالي المصروفات"],
+    [money(income - expense), "صافي المزرعة"],
+    [money(sharePerCage), "نصيب العين من المصروفات العامة"]
+  ].map((x) => '<div class="stat"><div class="num">' + x[0] + '</div><div class="lbl">' + x[1] + "</div></div>").join("");
+
+  $("#cageReturns").innerHTML = DB.cages.map((c) => {
+    const s = cageStats(c);
+    const netAfterShare = s.net - sharePerCage;
+    return { c, s, netAfterShare };
+  }).sort((a, b) => b.netAfterShare - a.netAfterShare).map((r) =>
+    '<div class="card"><div class="kv"><span><b>عين ' + r.c.no + "</b>" + (r.c.type ? " — " + esc(r.c.type) : "") +
+    '</span><b>' + money(r.netAfterShare) + "</b></div>" +
+    '<div class="muted">إيرادات ' + money(r.s.income) + " · مصروفات مباشرة " + money(r.s.expense) +
+    " · نصيب مصروفات عامة " + money(sharePerCage) +
+    " · قيمة إنتاج تقديرية " + money(r.s.estimatedProductionValue) +
+    " (" + num(r.s.weaned) + " زغلول مفطوم)</div></div>").join("");
+
+  const list = DB.transactions.slice().sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 60);
+  $("#txList").innerHTML = list.length ? list.map((t) =>
+    '<div class="card"><div class="kv"><span><b>' + esc(t.type) + "</b> — " + esc(t.category) + "</span><b>" +
+    (t.type === "إيراد" ? "+" : "−") + money(t.amount) + "</b></div>" +
+    '<div class="muted">' + fmtDate(t.date) + " · " + esc(cageLabel(cageById(t.cageId))) +
+    (t.notes ? " · " + esc(t.notes) : "") + "</div>" +
+    '<button class="btn small-btn danger" data-del-tx="' + t.id + '">حذف</button></div>').join("")
+    : '<div class="card muted">لسه مفيش حركات مالية مسجلة.</div>';
+  $$("[data-del-tx]").forEach((b) => b.addEventListener("click", () => {
+    DB.transactions = DB.transactions.filter((t) => t.id !== b.dataset.delTx);
+    save(); renderAccounts(); renderHome();
+  }));
+}
+
+/* ---------- التقرير ---------- */
+function renderReport() {
+  const rows = DB.cages.map((c) => ({ cage: c, score: cageScore(c) }))
+    .sort((a, b) => b.score.total - a.score.total);
+  const keep = rows.filter((r) => r.score.verdict === "احتفظ").length;
+  const watch = rows.filter((r) => r.score.verdict === "راقب").length;
+  const cull = rows.filter((r) => r.score.verdict === "استبعد").length;
+  const totalWeaned = rows.reduce((s, r) => s + r.score.stats.weaned, 0);
+  $("#reportSummary").innerHTML = [
+    [num(keep), "عيون احتفظ بيها"],
+    [num(watch), "عيون تحت المراقبة"],
+    [num(cull), "عيون مرشحة للاستبعاد"],
+    [num(totalWeaned), "إجمالي زغاليل مفطومة"]
+  ].map((x) => '<div class="stat"><div class="num">' + x[0] + '</div><div class="lbl">' + x[1] + "</div></div>").join("");
+
+  $("#reportList").innerHTML = rows.map((r) => {
+    const cls = r.score.total >= 70 ? "" : r.score.total >= 45 ? "mid" : "bad";
+    return '<div class="card"><div class="kv"><span><b>عين ' + r.cage.no + "</b>" +
+      (r.cage.type ? " — " + esc(r.cage.type) : "") + "</span>" + verdictBadge(r.score.verdict) + "</div>" +
+      '<div class="score-bar"><i class="' + cls + '" style="width:' + r.score.total + '%"></i></div>' +
+      "<div><b>الدرجة: " + r.score.total + " / 100</b></div>" +
+      r.score.parts.map((p) =>
+        '<div class="kv"><span>' + esc(p.label) + '<br><span class="muted">' + esc(p.value) + "</span></span><b>" +
+        Math.round(p.points) + " / " + p.of + "</b></div>").join("") +
+      '<div class="muted">خلّصت إنتاج: ' + num(r.score.stats.weaned) + " زغلول مفطوم · عائدها الصافي: " +
+      money(r.score.stats.net) + "</div></div>";
+  }).join("");
+}
+
+/* ---------- الدكتور: قاعدة أعراض مدمجة (من غير مفاتيح API) ---------- */
+const SYMPTOMS = [
+  "إسهال أخضر", "إسهال مائي", "إسهال دموي", "خمول وكششان", "فقدان شهية",
+  "التواء رقبة", "شلل جناح أو رجل", "رعشة", "عطس", "إفرازات من الأنف أو العين",
+  "صعوبة تنفس/نهجان", "بقع بيضاء أو صفراء في الفم", "ريحة وحشة من الفم",
+  "بثور على الجلد أو المنقار", "نقص وزن واضح", "ريش منفوش",
+  "حشرات أو قمل في الريش", "تورم مفاصل", "قيء أو ترجيع أكل", "زرق لونه غريب"
+];
+const DISEASES = [
+  {
+    name: "نيوكاسل (الروشة)", danger: "عالية جدًا — معدي وسريع الانتشار",
+    keys: ["التواء رقبة", "رعشة", "شلل", "إسهال أخضر", "خمول", "عطس", "صعوبة تنفس", "نهجان"],
+    action: "اعزل المصاب فورًا بعيد عن القطيع، وطهّر العين والأدوات. مفيش علاج مباشر للفيروس؛ الدعم بالفيتامينات والإلكتروليت في المية، والتحصين الوقائي لباقي القطيع السليم بعد مراجعة بيطري. لو ظهرت أعراض عصبية في أكتر من طائر، راجع بيطري أو مديرية الطب البيطري فورًا."
+  },
+  {
+    name: "سالمونيلا (باراتيفويد)", danger: "عالية — معدية وممكن تنتقل للإنسان",
+    keys: ["إسهال أخضر", "إسهال مائي", "تورم مفاصل", "شلل جناح", "خمول", "نقص وزن", "فقدان شهية"],
+    action: "اعزل المصاب، ونضّف وطهّر المساقي والمعالف يوميًا، واغسل إيدك بعد التعامل. العلاج بيحتاج مضاد حيوي مناسب بجرعة بيطرية (زي إنروفلوكساسين) بعد تأكيد بيطري، مع فيتامينات وبروبيوتيك بعد العلاج. امنع القوارض والطيور البرية من العلف والمية."
+  },
+  {
+    name: "كنكر (تريكوموناس)", danger: "متوسطة — شائع خصوصًا في الزغاليل",
+    keys: ["بقع بيضاء", "بقع صفراء", "في الفم", "ريحة وحشة", "قيء", "ترجيع", "فقدان شهية", "نقص وزن"],
+    action: "اعزل المصاب، ونضّف المية يوميًا لأن العدوى بتنتقل من المسقى المشتركة. العلاج الشائع مترونيدازول أو رونيدازول بجرعة بيطرية حسب الوزن، مع إزالة البقع بحذر لو بيطري وجّهك. عالج الزوج والزغاليل مع بعض لو الإصابة في عش."
+  },
+  {
+    name: "كوكسيديا", danger: "متوسطة — خطيرة على الزغاليل",
+    keys: ["إسهال دموي", "إسهال مائي", "خمول", "ريش منفوش", "نقص وزن", "فقدان شهية"],
+    action: "نضّف الأرضية والسلاكات وجففها كويس، لأن الرطوبة بتزوّد الطفيلي. العلاج بمضاد كوكسيديا بيطري (زي أمبروليوم أو تولترازوريل) في مية الشرب بالجرعة المكتوبة، مع فيتامين ك و أ لدعم الأمعاء."
+  },
+  {
+    name: "جدري الحمام", danger: "متوسطة — فيروسي بينتقل بالناموس والجروح",
+    keys: ["بثور", "على الجلد", "المنقار", "بقع صفراء"],
+    action: "اعزل المصاب وامنع الناموس بشبك، وطهّر البثور بمطهر خفيف من غير ما تشيلها بعنف. مفيش علاج مباشر؛ دعم بالفيتامينات، والتحصين الوقائي للسليم. لو البثور سدّت الفم أو العين، راجع بيطري."
+  },
+  {
+    name: "مشكلة تنفسية (ميكوبلازما/كلاميديا)", danger: "متوسطة لعالية — معدية",
+    keys: ["عطس", "إفرازات", "الأنف", "العين", "صعوبة تنفس", "نهجان", "خمول"],
+    action: "حسّن التهوية وقلّل التراب والأمونيا، واعزل اللي بيكح أو يعطس. العلاج بيحتاج مضاد مناسب للتنفسي (زي دوكسيسيكلين أو تايلوزين) بجرعة بيطرية. الكلاميديا ممكن تنتقل للإنسان، فالبس كمامة واغسل إيدك."
+  },
+  {
+    name: "ديدان معوية", danger: "منخفضة لمتوسطة",
+    keys: ["نقص وزن", "إسهال مائي", "ريش منفوش", "فقدان شهية", "زرق"],
+    action: "ادّي مضاد ديدان بيطري مناسب للحمام (زي ليفاميزول أو ألبيندازول بجرعة الطيور) وكرر حسب إرشاد البيطري، ونضّف الأرضية عشان بيض الديدان. راجع الجرعة بدقة لأن الزيادة مضرة."
+  },
+  {
+    name: "قمل وفاش خارجي", danger: "منخفضة — بيضعف الطائر والزغاليل",
+    keys: ["حشرات", "قمل", "الريش", "ريش منفوش", "خمول"],
+    action: "رش الطائر والعش بمبيد طيور آمن مخصص (بودرة أو سبراي) بعيد عن العين والفم، وغيّر فرشة العش وطهّر العين. كرر بعد 7–10 أيام عشان البيض يفقس. وفّر حمام مية للحمام بانتظام."
+  },
+  {
+    name: "إجهاد عام / نقص تغذية", danger: "منخفضة لو اتلحق بدري",
+    keys: ["خمول", "كششان", "فقدان شهية", "ريش منفوش", "نقص وزن"],
+    action: "راجع العلف: خليط حبوب متنوع + جريت وكالسيوم (صدف مطحون) ومية نضيفة كل يوم، وفيتامينات في المية 3 أيام. لو الخمول استمر أكتر من يومين أو ظهر إسهال، اعتبرها علامة مرض واعزل وراجع بيطري."
+  }
+];
+function diagnose(text, checked) {
+  const hay = (text + " " + checked.join(" ")).toLowerCase();
+  return DISEASES.map((d) => {
+    let hits = 0;
+    const matched = [];
+    d.keys.forEach((k) => {
+      if (hay.includes(k.toLowerCase())) { hits++; matched.push(k); }
+    });
+    return { disease: d, hits, matched, score: d.keys.length ? hits / d.keys.length : 0 };
+  }).filter((r) => r.hits > 0)
+    .sort((a, b) => (b.hits - a.hits) || (b.score - a.score))
+    .slice(0, 3);
+}
+let doctorPhotoData = "";
+function setupDoctor() {
+  $("#docChecks").innerHTML = SYMPTOMS.map((s) =>
+    '<label><input type="checkbox" value="' + esc(s) + '"> ' + esc(s) + "</label>").join("");
+  $("#docPhoto").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    doctorPhotoData = "";
+    $("#docPhotoPreview").hidden = true;
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      /* تصغير الصورة قبل الحفظ عشان ما تملاش مساحة الجهاز */
+      const img = new Image();
+      img.onload = () => {
+        const max = 640;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        doctorPhotoData = canvas.toDataURL("image/jpeg", 0.72);
+        const prev = $("#docPhotoPreview");
+        prev.src = doctorPhotoData;
+        prev.hidden = false;
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  $("#doctorForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("#docSymptoms").value.trim();
+    const checked = $$("#docChecks input:checked").map((i) => i.value);
+    if (!text && !checked.length) {
+      $("#doctorResult").innerHTML = '<div class="card warn">اكتب الأعراض أو علّم على عرض واحد على الأقل عشان أقدر أشخّص مبدئيًا.</div>';
+      return;
+    }
+    const results = diagnose(text, checked);
+    if (!results.length) {
+      $("#doctorResult").innerHTML = '<div class="card"><h3>مفيش تطابق واضح</h3>' +
+        "<p>الأعراض المكتوبة مش مطابقة لقاعدة الأعراض المدمجة. جرّب توصف أكتر: لون الزرق، الأكل، الحركة، التنفس، شكل الفم والعين. " +
+        "ولو الحالة بتسوء، اعزل الطائر وراجع بيطري.</p></div>";
+      return;
+    }
+    $("#doctorResult").innerHTML =
+      '<p class="warn">⚠️ تشخيص مبدئي إرشادي بس، والعلاج النهائي لازم يتراجع مع طبيب بيطري، خصوصًا جرعات الأدوية.</p>' +
+      results.map((r, i) => {
+        const conf = r.hits >= 3 ? "عالية نسبيًا" : r.hits === 2 ? "متوسطة" : "ضعيفة";
+        return '<div class="card"><div class="kv"><span><b>' + (i + 1) + ". " + esc(r.disease.name) +
+          '</b></span><span class="badge ' + (i === 0 ? "mid" : "grey") + '">ثقة ' + conf + "</span></div>" +
+          '<div class="muted">الخطورة: ' + esc(r.disease.danger) + "</div>" +
+          '<div class="muted">الأعراض المطابقة: ' + esc(r.matched.join("، ")) + "</div>" +
+          "<p><b>تتصرف إزاي:</b> " + esc(r.disease.action) + "</p></div>";
+      }).join("");
+    DB.consultations.unshift({
+      id: uid(), date: todayISO(),
+      symptoms: [text, checked.join("، ")].filter(Boolean).join(" | "),
+      photo: doctorPhotoData,
+      results: results.map((r) => r.disease.name)
+    });
+    DB.consultations = DB.consultations.slice(0, 50);
+    try { save(); } catch (err) {
+      /* لو الصور ملّت المساحة، احفظ من غير صورة */
+      DB.consultations[0].photo = "";
+      save();
+      toast("اتحفظت الاستشارة من غير الصورة عشان مساحة الجهاز");
+    }
+    renderConsults();
+  });
+}
+function renderConsults() {
+  $("#consultList").innerHTML = DB.consultations.length ? DB.consultations.map((c) =>
+    '<div class="card"><div class="kv"><span>' + fmtDate(c.date) + "</span><b>" +
+    esc((c.results || []).join(" / ") || "من غير تطابق") + "</b></div>" +
+    '<div class="muted">' + esc(c.symptoms) + "</div>" +
+    (c.photo ? '<img class="photo-preview" src="' + c.photo + '" alt="صورة الاستشارة">' : "") +
+    '<div><button class="btn small-btn danger" data-del-consult="' + c.id + '">حذف</button></div></div>').join("")
+    : '<div class="card muted">لسه مفيش استشارات محفوظة.</div>';
+  $$("[data-del-consult]").forEach((b) => b.addEventListener("click", () => {
+    DB.consultations = DB.consultations.filter((c) => c.id !== b.dataset.delConsult);
+    save(); renderConsults();
+  }));
+}
+
+/* ---------- الإعدادات والنسخة الاحتياطية ---------- */
+function setupSettings() {
+  $("#exportBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(DB, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "pigeon-farm-backup-" + todayISO() + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    $("#backupMsg").textContent = "اتصدّرت النسخة الاحتياطية. احتفظ بالملف في مكان آمن، فيه بيانات مزرعتك.";
+  });
+  $("#importFile").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const d = JSON.parse(reader.result);
+        if (!d || !Array.isArray(d.cages)) throw new Error("bad file");
+        if (!confirm("استيراد النسخة دي هيستبدل البيانات الحالية كلها. متأكد؟")) return;
+        const keepPin = DB.pinHash;
+        DB = Object.assign(defaultData(), d);
+        DB.pinHash = d.pinHash || keepPin;
+        save();
+        fillCageSelects(); renderAll(); syncSettingsForm();
+        $("#backupMsg").textContent = "تم استيراد النسخة الاحتياطية بنجاح.";
+        toast("تم الاستيراد");
+      } catch (err) {
+        $("#backupMsg").textContent = "الملف ده مش نسخة احتياطية صحيحة من البرنامج.";
+      }
+      e.target.value = "";
+    };
+    reader.readAsText(file);
+  });
+  $("#pinChangeForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("#pinChangeMsg");
+    if ((await hashPin($("#pinOld").value.trim())) !== DB.pinHash) {
+      msg.textContent = "الرقم الحالي غلط."; return;
+    }
+    const np = $("#pinNew").value.trim();
+    if (np.length < 4) { msg.textContent = "الرقم الجديد لازم 4 أرقام على الأقل."; return; }
+    DB.pinHash = await hashPin(np);
+    save();
+    e.target.reset();
+    msg.textContent = "اتغيّر الرقم السري بنجاح.";
+  });
+  $("#prodSettingsForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    DB.settings.incubationDays = Math.max(10, Number($("#setIncubation").value) || 18);
+    DB.settings.weaningDays = Math.max(14, Number($("#setWeaning").value) || 28);
+    DB.settings.squabPrice = Math.max(0, Number($("#setSquabPrice").value) || 0);
+    save();
+    toast("اتحفظت إعدادات الإنتاج");
+    renderAll();
+  });
+}
+function syncSettingsForm() {
+  $("#setIncubation").value = DB.settings.incubationDays;
+  $("#setWeaning").value = DB.settings.weaningDays;
+  $("#setSquabPrice").value = DB.settings.squabPrice;
+}
+
+/* ---------- تشغيل ---------- */
+function renderAll() {
+  fillCageSelects();
+  renderHome();
+  renderCages();
+  renderMovements();
+  renderAccounts();
+  renderReport();
+  renderConsults();
+  syncSettingsForm();
+}
+document.addEventListener("DOMContentLoaded", () => {
+  save(); /* تثبيت الـ30 عين من أول تشغيل */
+  setupAuth();
+  setupTabs();
+  setupCages();
+  setupMovements();
+  setupAccounts();
+  setupDoctor();
+  setupSettings();
+  if (sessionStorage.getItem(SESSION_KEY) === "1" && DB.pinHash) enterApp();
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+});
