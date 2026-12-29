@@ -54,11 +54,12 @@ function defaultData() {
   for (let i = 1; i <= 30; i++) cages.push(emptyCage(i));
   return {
     version: 1,
-    settings: { incubationDays: 18, weaningDays: 28, squabPrice: 150 },
+    settings: { incubationDays: 18, weaningDays: 28, squabPrice: 150, candlingDays: 4, cleaningPerDay: 5 },
     cages: cages,
     movements: [],     /* {id,type,count,date,cageId,amount,notes} */
     transactions: [],  /* {id,type,category,amount,date,cageId,notes} */
-    consultations: []  /* {id,date,symptoms,photoName,results:[{name,score}]} */
+    consultations: [], /* {id,date,symptoms,photoName,results:[{name,score}]} */
+    doneTasks: {}      /* مهام منجزة: {taskKey: تاريخ الإنجاز} */
   };
 }
 function normalizeData(d) {
@@ -69,7 +70,8 @@ function normalizeData(d) {
     cages: Array.isArray(d.cages) && d.cages.length ? d.cages : base.cages,
     movements: Array.isArray(d.movements) ? d.movements : [],
     transactions: Array.isArray(d.transactions) ? d.transactions : [],
-    consultations: Array.isArray(d.consultations) ? d.consultations : []
+    consultations: Array.isArray(d.consultations) ? d.consultations : [],
+    doneTasks: (d.doneTasks && typeof d.doneTasks === "object") ? d.doneTasks : {}
   });
   delete out.pinHash; /* بقايا نسخة الرقم السري القديمة */
   return out;
@@ -496,6 +498,95 @@ function upcomingAlerts() {
   return alerts.sort((a, b) => a.date < b.date ? -1 : 1);
 }
 
+
+/* ---------- مهام اليوم ---------- */
+const TASK_ICONS = {
+  candle: '<svg class="task-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="b" d="M12 2.4c3.4 0 6.8 5.4 6.8 10.6a6.8 6.8 0 1 1-13.6 0C5.2 7.8 8.6 2.4 12 2.4Z"/><path class="a" d="M12 8.2c1.5 1.8 2.4 3.4 2.4 5a2.4 2.4 0 1 1-4.8 0c0-1.6.9-3.2 2.4-5Z"/></svg>',
+  wean: '<svg class="task-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="b" d="M5 15.5c-1.8-.4-3.2-1.6-4-3.4 1.7.1 3.2.7 4.4 1.7-.6-3.6.7-7 3.4-9.4C11 2.5 13.8 1.7 16.4 2l2.2-2a.9.9 0 0 1 1.4.7l.4 1.5c.9.3 1.7.8 2.4 1.6l2.9.7a.9.9 0 0 1 0 1.7l-2.9.8c-.3 2.7-1.8 5-4 6.5.4 1.8-.2 3.7-1.5 5-1.8 1.8-4.4 2.5-6.8 1.8l-4.7 1.5a.9.9 0 0 1-.9-1.4l2.3-2.2c-.7-.6-1.3-1.4-1.7-2.3Z"/><circle class="c" cx="17.6" cy="5.6" r=".95"/><path class="a" d="M9 14.6c2.3-2.7 5.8-3.9 9.3-3.2-1.4 2.3-3.8 3.8-6.6 4-1.1.1-2-.2-2.7-.8Z"/></svg>',
+  hatch: '<svg class="task-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="b" d="M12 2.4c3.4 0 6.8 5.4 6.8 10.6a6.8 6.8 0 1 1-13.6 0C5.2 7.8 8.6 2.4 12 2.4Z"/><path class="a" d="m6 13.5 2.4-1.8 2.2 2 2.4-2.2 2.2 2 2.4-1.8c-.3 3.4-2.8 6-5.8 6S6.3 16.9 6 13.5Z"/></svg>',
+  clean: '<svg class="task-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="a" d="M13.6 2.6 15 6l3.4 1.4L15 8.8l-1.4 3.4L12.2 8.8 8.8 7.4 12.2 6Z"/><path class="b" d="M5.4 11.6c3 .8 5 2.8 5.8 5.8l-2.6 4.2a1.6 1.6 0 0 1-2.2.5l-3.2-2a1.6 1.6 0 0 1-.5-2.2Z"/><path class="a" d="M18.6 13.2l.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9Z"/></svg>'
+};
+/* عيون نظافة النهارده: توزيع ثابت بالتناوب حسب رقم اليوم */
+function cleaningCagesForDay(iso, cages, perDay) {
+  const list = (cages || []).slice().sort((a, b) => (Number(a.no) || 0) - (Number(b.no) || 0));
+  if (!list.length) return [];
+  const n = Math.max(1, Math.min(Number(perDay) || 5, list.length));
+  const dayIndex = Math.floor(new Date(iso + "T12:00:00Z").getTime() / 86400000);
+  const start = ((dayIndex * n) % list.length + list.length) % list.length;
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(list[(start + i) % list.length]);
+  return out;
+}
+function todayTasks() {
+  const today = todayISO();
+  const groups = [
+    { key: "candle", title: "الكشف على خصوبة البيض بالكشاف", items: [] },
+    { key: "hatch", title: "فقس متوقع", items: [] },
+    { key: "wean", title: "فطم الزغاليل", items: [] },
+    { key: "clean", title: "نظافة العيون", items: [] }
+  ];
+  const byKey = {}; groups.forEach((g) => { byKey[g.key] = g; });
+  const candlingDays = Math.max(1, Number(DB.settings.candlingDays) || 4);
+  DB.cages.forEach((cage) => {
+    (cage.cycles || []).forEach((cy) => {
+      if (cy.status === "حضانة" && cy.laidDate) {
+        const due = addDays(cy.laidDate, candlingDays);
+        if (due <= today) byKey.candle.items.push({
+          key: "candle:" + cy.id, due: due,
+          text: "عين " + cage.no + " — بيض اتحط " + fmtDate(cy.laidDate) +
+            (due < today ? " (الكشف متأخر من " + fmtDate(due) + ")" : " (النهاردة يوم " + candlingDays + ")")
+        });
+        if (cy.hatchDate && cy.hatchDate <= today) byKey.hatch.items.push({
+          key: "hatch:" + cy.id, due: cy.hatchDate,
+          text: "عين " + cage.no + " — فقس متوقع " + (cy.hatchDate < today ? "من " + fmtDate(cy.hatchDate) + " (متأخر)" : "النهاردة")
+        });
+      }
+      if (cy.status === "زغاليل" && cy.weanDate && cy.weanDate <= today) byKey.wean.items.push({
+        key: "wean:" + cy.id, due: cy.weanDate,
+        text: "عين " + cage.no + " — فطم " + num(cy.hatchedCount) + " زغلول" +
+          (cy.weanDate < today ? " (متأخر من " + fmtDate(cy.weanDate) + ")" : " النهاردة")
+      });
+    });
+  });
+  cleaningCagesForDay(today, DB.cages, DB.settings.cleaningPerDay).forEach((cage) => {
+    byKey.clean.items.push({
+      key: "clean:" + today + ":" + cage.id, due: today,
+      text: "نظافة عين " + cage.no + (cage.type ? " (" + cage.type + ")" : "")
+    });
+  });
+  groups.forEach((g) => g.items.sort((a, b) => a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
+  return groups;
+}
+function renderTodayTasks() {
+  const box = $("#todayTasks");
+  if (!box) return;
+  const groups = todayTasks();
+  let total = 0, done = 0;
+  groups.forEach((g) => g.items.forEach((it) => { total++; if (DB.doneTasks[it.key]) done++; }));
+  const head = '<div class="tasks-progress"><span>أنجزت ' + num(done) + " من " + num(total) + ' مهمة النهاردة</span>' +
+    '<span class="tasks-bar"><span style="width:' + (total ? Math.round(done / total * 100) : 100) + '%"></span></span></div>';
+  box.innerHTML = head + groups.filter((g) => g.items.length).map((g) =>
+    '<div class="task-group"><h4 class="task-group-title"><span class="task-chip">' + TASK_ICONS[g.key] + "</span>" + esc(g.title) +
+    ' <span class="muted">(' + num(g.items.filter((i) => DB.doneTasks[i.key]).length) + "/" + num(g.items.length) + ")</span></h4>" +
+    g.items.map((it) => {
+      const isDone = !!DB.doneTasks[it.key];
+      return '<div class="card task-card' + (isDone ? " done" : "") + '"><span class="task-text">' + esc(it.text) + "</span>" +
+        (isDone
+          ? '<button class="btn small-btn ghost" data-task-undo="' + esc(it.key) + '">تراجع</button>'
+          : '<button class="btn small-btn primary" data-task-done="' + esc(it.key) + '">تم</button>') +
+        "</div>";
+    }).join("") + "</div>"
+  ).join("");
+  $$("#todayTasks [data-task-done]").forEach((el) => el.addEventListener("click", () => {
+    DB.doneTasks[el.dataset.taskDone] = todayISO();
+    save(); renderTodayTasks(); toast("تمام، اتعلّمت منجزة");
+  }));
+  $$("#todayTasks [data-task-undo]").forEach((el) => el.addEventListener("click", () => {
+    delete DB.doneTasks[el.dataset.taskUndo];
+    save(); renderTodayTasks();
+  }));
+}
+
 /* ---------- الرئيسية ---------- */
 function renderHome() {
   const occupied = DB.cages.filter((c) => c.status !== "فاضية").length;
@@ -522,6 +613,7 @@ function renderHome() {
   $("#homeAlerts").innerHTML = alerts.length
     ? alerts.map((a) => '<div class="card alert-card"><span class="alert-chip"><svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true"><path class="a" d="M12 2.6a6.6 6.6 0 0 1 6.6 6.6c0 4.6 1.5 6.3 2.4 7.2a1.3 1.3 0 0 1-.9 2.2H3.9a1.3 1.3 0 0 1-.9-2.2c.9-.9 2.4-2.6 2.4-7.2A6.6 6.6 0 0 1 12 2.6Z"/><path class="b" d="M9.4 20.6a2.7 2.7 0 0 0 5.2 0Z"/><circle class="c" cx="12" cy="5.4" r="1.2"/></svg></span><span>' + esc(a.text) + "</span></div>").join("")
     : '<div class="card muted">مفيش فقس أو فطام قريب في الـ3 أيام الجاية.</div>';
+  renderTodayTasks();
 }
 
 /* ---------- العيون ---------- */
@@ -1018,6 +1110,8 @@ function setupSettings() {
     DB.settings.incubationDays = Math.max(10, Number($("#setIncubation").value) || 18);
     DB.settings.weaningDays = Math.max(14, Number($("#setWeaning").value) || 28);
     DB.settings.squabPrice = Math.max(0, Number($("#setSquabPrice").value) || 0);
+    DB.settings.candlingDays = Math.max(1, Number($("#setCandling").value) || 4);
+    DB.settings.cleaningPerDay = Math.max(1, Number($("#setCleaning").value) || 5);
     save();
     toast("اتحفظت إعدادات الإنتاج");
     renderAll();
@@ -1027,6 +1121,8 @@ function syncSettingsForm() {
   $("#setIncubation").value = DB.settings.incubationDays;
   $("#setWeaning").value = DB.settings.weaningDays;
   $("#setSquabPrice").value = DB.settings.squabPrice;
+  $("#setCandling").value = DB.settings.candlingDays;
+  $("#setCleaning").value = DB.settings.cleaningPerDay;
 }
 
 /* ---------- تشغيل ---------- */

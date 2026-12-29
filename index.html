@@ -59,6 +59,8 @@ catch(e){document.documentElement.classList.add("logged-out");}
     <section class="tab-page" data-page="home">
       <h2 class="head-with-icon"><span class="head-icon"><svg class="head-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="a" d="M12 2.6 21.4 10a1.4 1.4 0 0 1-1.9 2L12 5.9 4.5 12a1.4 1.4 0 0 1-1.9-2Z"/><path class="b" d="M5.2 10.6 12 5l6.8 5.6V20a1.6 1.6 0 0 1-1.6 1.6H6.8A1.6 1.6 0 0 1 5.2 20Z"/><path class="a" d="M9.6 21.6v-5.4a2.4 2.4 0 0 1 4.8 0v5.4Z"/></svg></span>نظرة سريعة</h2>
       <div id="homeStats" class="stats-grid"></div>
+      <h3 class="head-with-icon"><span class="head-icon"><svg class="head-svg" viewBox="0 0 24 24" aria-hidden="true"><rect class="b" x="4" y="3" width="16" height="18" rx="3"/><path class="a" d="m8 8.4 1.8 1.8L13.4 6.6l1.6 1.6-5.2 5.2L6.4 10Z"/><path class="a" d="M8 15.6h8v2H8Zm0 3.4h5.4v2H8Z" transform="translate(0 -1.2)"/></svg></span>مهام اليوم</h3>
+      <div id="todayTasks"></div>
       <h3 class="head-with-icon"><span class="head-icon"><svg class="head-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="a" d="M12 2.6a6.6 6.6 0 0 1 6.6 6.6c0 4.6 1.5 6.3 2.4 7.2a1.3 1.3 0 0 1-.9 2.2H3.9a1.3 1.3 0 0 1-.9-2.2c.9-.9 2.4-2.6 2.4-7.2A6.6 6.6 0 0 1 12 2.6Z"/><path class="b" d="M9.4 20.6a2.7 2.7 0 0 0 5.2 0Z"/><circle class="c" cx="12" cy="5.4" r="1.2"/></svg></span>تنبيهات قريبة</h3>
       <div id="homeAlerts" class="card-list"></div>
     </section>
@@ -199,6 +201,8 @@ catch(e){document.documentElement.classList.add("logged-out");}
           <label>أيام الحضانة لحد الفقس <input id="setIncubation" type="number" min="10" max="30" required></label>
           <label>أيام من الفقس لحد الفطام <input id="setWeaning" type="number" min="14" max="60" required></label>
           <label>سعر الزغلول التقديري (جنيه) <input id="setSquabPrice" type="number" min="0" step="0.01" required></label>
+          <label>الكشف على خصوبة البيض بالكشاف بعد كام يوم <input id="setCandling" type="number" min="1" max="14" required></label>
+          <label>عدد عيون النظافة كل يوم <input id="setCleaning" type="number" min="1" max="50" required></label>
           <button class="btn" type="submit">حفظ</button>
         </form>
       </div>

@@ -238,3 +238,17 @@ main{max-width:980px;margin:0 auto;padding:1rem 1rem 6.5rem}
   .warn{background:#2e2a18;border-color:#5c5326}
   .stat{background:linear-gradient(160deg,#1e2421,#1b2a21);border-color:#2c3a32}
 }
+
+/* مهام اليوم */
+.tasks-progress{display:flex;align-items:center;gap:.7em;margin:.2em 0 .7em;font-weight:600}
+.tasks-bar{flex:1;height:9px;background:#e7ede8;border-radius:99px;overflow:hidden}
+.tasks-bar>span{display:block;height:100%;background:linear-gradient(90deg,#d9a93c,#f0d488);border-radius:99px;transition:width .3s}
+.task-group{margin-bottom:.9em}
+.task-group-title{display:flex;align-items:center;gap:.5em;margin:.4em 0 .45em;font-size:1rem}
+.task-chip{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:10px;background:linear-gradient(160deg,#11452f,#0a2f20);border:1px solid rgba(217,169,60,.55);flex:none}
+.task-svg{width:20px;height:20px}
+.task-svg .a{fill:#d9a93c}.task-svg .b{fill:#f0d488}.task-svg .c{fill:#0a2f20}
+.task-card{display:flex;align-items:center;gap:.7em;margin:0 0 .5em;padding:.65em .9em}
+.task-text{flex:1}
+.task-card.done{opacity:.62}
+.task-card.done .task-text{text-decoration:line-through}
