@@ -94,6 +94,46 @@ function saveLocalOnly() { localStorage.setItem(LS_KEY, JSON.stringify(DB)); }
 const cageById = (id) => DB.cages.find((c) => c.id === id) || null;
 const cageLabel = (c) => c ? "عين " + c.no : "المزرعة كلها";
 
+/* الحالة الحالية الموجودة أصلًا في العين (أم معاها بيض أو زغاليل بعمر معين):
+   من العدد والعمر بالأيام نحسب تواريخ الدورة، فتشتغل التنبيهات ومهام اليوم عليها.
+   state: "فاضية" | "بيض" | "زغاليل" — وترجع حقول الدورة أو null لو فاضية. */
+function cycleFromCurrentState(state, count, ageDays, today, settings, existing) {
+  const n = Math.max(1, Math.round(Number(count) || 0));
+  const age = Math.max(0, Math.round(Number(ageDays) || 0));
+  const incubation = Math.max(1, Number(settings && settings.incubationDays) || 18);
+  const weaning = Math.max(1, Number(settings && settings.weaningDays) || 28);
+  if (state === "بيض") {
+    const laidDate = addDays(today, -age);
+    return {
+      laidDate: laidDate, eggCount: n,
+      hatchDate: addDays(laidDate, incubation), hatchedCount: 0,
+      weanDate: "", weanedCount: 0, status: "حضانة"
+    };
+  }
+  if (state === "زغاليل") {
+    const hatchDate = addDays(today, -age);
+    return {
+      laidDate: addDays(hatchDate, -incubation),
+      eggCount: Math.max(n, Number(existing && existing.eggCount) || 0),
+      hatchDate: hatchDate, hatchedCount: n,
+      weanDate: addDays(hatchDate, weaning), weanedCount: 0, status: "زغاليل"
+    };
+  }
+  return null;
+}
+/* الدورة الشغالة دلوقتي في العين وحالتها الحالية لملء النموذج */
+function activeCycle(cage) {
+  return (cage.cycles || []).find((cy) => cy.status === "حضانة" || cy.status === "زغاليل") || null;
+}
+function currentStateOf(cage, today) {
+  const cy = activeCycle(cage);
+  if (!cy) return { state: "فاضية", count: 2, age: 0 };
+  if (cy.status === "حضانة") {
+    return { state: "بيض", count: Number(cy.eggCount) || 2, age: Math.max(0, daysBetween(cy.laidDate, today)) };
+  }
+  return { state: "زغاليل", count: Number(cy.hatchedCount) || 2, age: Math.max(0, daysBetween(cy.hatchDate, today)) };
+}
+
 /* ---------- Supabase: تسجيل الدخول والمزامنة ---------- */
 let session = loadSession();       /* {access_token, refresh_token, expires_at, user:{id,email}} */
 let authMode = "login";            /* login | signup */
@@ -646,10 +686,11 @@ function openCage(id) {
 }
 function cycleRow(cage, cy) {
   const hatchInfo = cy.status === "حضانة"
-    ? "الفقس المتوقع: " + fmtDate(cy.hatchDate)
+    ? "عمر البيض: " + num(Math.max(0, daysBetween(cy.laidDate, todayISO()))) + " يوم · الكشف بالكشاف: " +
+      fmtDate(addDays(cy.laidDate, DB.settings.candlingDays)) + " · الفقس المتوقع: " + fmtDate(cy.hatchDate)
     : "فقس: " + num(cy.hatchedCount) + " من " + num(cy.eggCount) + " بيضة (" + fmtDate(cy.hatchDate) + ")";
   const weanInfo = cy.status === "زغاليل"
-    ? "الفطام المتوقع: " + fmtDate(cy.weanDate)
+    ? "عمر الزغاليل: " + num(Math.max(0, daysBetween(cy.hatchDate, todayISO()))) + " يوم · الفطام المتوقع: " + fmtDate(cy.weanDate)
     : cy.status === "مفطومة" ? "اتفطم: " + num(cy.weanedCount) + " زغلول (" + fmtDate(cy.weanDate) + ")" : "";
   let actions = "";
   if (cy.status === "حضانة") {
@@ -672,6 +713,7 @@ function renderCageDetail() {
   const sc = cageScore(cage);
   const s = sc.stats;
   const statuses = ["فاضية", "زوج مقيم", "راحة", "علاج", "مستبعدة"];
+  const cur = currentStateOf(cage, todayISO());
   $("#cageDetailBody").innerHTML =
     "<h2>عين " + cage.no + " " + cageStatusBadge(cage) + " " + verdictBadge(sc.verdict) + "</h2>" +
     '<form id="cageForm" class="card form-card">' +
@@ -682,6 +724,17 @@ function renderCageDetail() {
     '<label>دبلة النتاية <input id="cgFemale" value="' + esc(cage.femaleRing) + '"></label>' +
     '<label>الزوج دخل العين من <input id="cgSince" type="date" value="' + esc(cage.pairSince) + '"></label>' +
     '<label>ملاحظات <input id="cgNotes" value="' + esc(cage.notes) + '"></label>' +
+    '<h3 class="wide" style="margin:.4em 0 0">الحالة الحالية في العين</h3>' +
+    '<p class="muted wide" style="margin:0">لو الأم معاها بيض أو زغاليل موجودة أصلًا، سجّلهم هنا بعددهم وعمرهم، ' +
+    'والبرنامج هيحسب الكشف بالكشاف والفقس والفطام والتنبيهات على أساس العمر ده.</p>' +
+    '<label>معاها إيه دلوقتي؟ <select id="cgCurrent">' +
+      ["فاضية", "بيض", "زغاليل"].map((st) =>
+        '<option value="' + st + '"' + (st === cur.state ? " selected" : "") + ">" +
+        (st === "فاضية" ? "فاضية (مفيش بيض ولا زغاليل)" : st === "بيض" ? "بيض تحت الحضانة" : "زغاليل في العش") +
+        "</option>").join("") + "</select></label>" +
+    '<label id="cgCountWrap">العدد <input id="cgCount" type="number" min="1" max="6" value="' + cur.count + '"></label>' +
+    '<label id="cgAgeWrap">عمرهم كام يوم؟ <input id="cgAge" type="number" min="0" max="60" value="' + cur.age + '"></label>' +
+    '<p class="muted wide" id="cgCurrentHint" style="margin:0"></p>' +
     '<button class="btn primary" type="submit">حفظ بيانات العين</button></form>' +
 
     '<div class="card"><h3>ملخص العين</h3>' +
@@ -705,15 +758,49 @@ function renderCageDetail() {
       : '<div class="card muted">لسه مفيش دورات مسجلة للعين دي.</div>') +
     '<div class="row" style="margin-top:1em"><button class="btn danger" id="deleteCageBtn">حذف العين دي</button></div>';
 
+  const updateCurrentHint = () => {
+    const state = $("#cgCurrent").value;
+    const show = state !== "فاضية";
+    $("#cgCountWrap").hidden = !show;
+    $("#cgAgeWrap").hidden = !show;
+    const hint = $("#cgCurrentHint");
+    if (!show) { hint.textContent = ""; return; }
+    const fields = cycleFromCurrentState(state, $("#cgCount").value, $("#cgAge").value, todayISO(), DB.settings, activeCycle(cage));
+    hint.textContent = state === "بيض"
+      ? "الكشف بالكشاف: " + fmtDate(addDays(fields.laidDate, DB.settings.candlingDays)) +
+        " · الفقس المتوقع: " + fmtDate(fields.hatchDate)
+      : "الفقس كان: " + fmtDate(fields.hatchDate) + " · الفطام المتوقع: " + fmtDate(fields.weanDate);
+  };
+  ["cgCurrent", "cgCount", "cgAge"].forEach((id) =>
+    $("#" + id).addEventListener("input", updateCurrentHint));
+  updateCurrentHint();
+
   $("#cageForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    const state = $("#cgCurrent").value;
+    const active = activeCycle(cage);
+    if (state === "فاضية" && active &&
+        !confirm("العين مسجل فيها " + (active.status === "حضانة" ? "بيض" : "زغاليل") +
+          " شغالة. اختيار «فاضية» هيمسح الدورة دي من السجل. متأكد؟")) return;
     cage.type = $("#cgType").value.trim();
     cage.status = $("#cgStatus").value;
     cage.maleRing = $("#cgMale").value.trim();
     cage.femaleRing = $("#cgFemale").value.trim();
     cage.pairSince = $("#cgSince").value;
     cage.notes = $("#cgNotes").value.trim();
-    save(); toast("اتحفظت بيانات عين " + cage.no); renderCageDetail();
+    if (state === "فاضية") {
+      if (active) cage.cycles = cage.cycles.filter((cy) => cy.id !== active.id);
+    } else {
+      const fields = cycleFromCurrentState(state, $("#cgCount").value, $("#cgAge").value, todayISO(), DB.settings, active);
+      if (active) Object.assign(active, fields); /* تعديل الدورة الشغالة نفسها من غير تكرار */
+      else cage.cycles.push(Object.assign({ id: uid() }, fields));
+      if (cage.status === "فاضية") cage.status = "زوج مقيم";
+    }
+    save();
+    toast(state === "بيض" ? "اتسجل البيض، الفقس المتوقع " + fmtDate(addDays(addDays(todayISO(), -Math.max(0, Number($("#cgAge").value) || 0)), DB.settings.incubationDays))
+      : state === "زغاليل" ? "اتسجلت الزغاليل، الفطام المتوقع " + fmtDate(addDays(addDays(todayISO(), -Math.max(0, Number($("#cgAge").value) || 0)), DB.settings.weaningDays))
+      : "اتحفظت بيانات عين " + cage.no);
+    renderCageDetail();
   });
   $("#cycleForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -757,8 +844,10 @@ function setupCages() {
   $("#cageSearch").addEventListener("input", renderCages);
   $("#addCageBtn").addEventListener("click", () => {
     const nextNo = DB.cages.reduce((m, c) => Math.max(m, c.no), 0) + 1;
-    DB.cages.push(emptyCage(nextNo));
-    save(); renderCages(); toast("اتضافت عين " + nextNo);
+    const cage = emptyCage(nextNo);
+    DB.cages.push(cage);
+    save(); toast("اتضافت عين " + nextNo + "، املأ بياناتها وحالتها الحالية");
+    openCage(cage.id);
   });
 }
 function fillCageSelects() {
